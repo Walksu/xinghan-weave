@@ -1,0 +1,19 @@
+# Build & installer artifacts (exceeds GitHub 100MB file limit)
+**/dist-electron/
+*.exe.blockmap
+
+# Dependencies & virtual environments
+**/node_modules/
+**/.venv/
+**/venv/
+
+# Python & test caches
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+*.pyc
+
+# Archives
+*.zip
+*.tar.gz
