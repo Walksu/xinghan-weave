@@ -1,0 +1,19 @@
+[package]
+name = "weave-desktop"
+version = "0.1.0"
+description = "WEAVE · 星瀚集团多 Agent 协同工作台"
+authors = ["Xinghan Technology"]
+edition = "2021"
+
+[lib]
+name = "weave_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.2.0", features = [] }
+
+[dependencies]
+tauri = { version = "=2.5.1", features = [] }
+tauri-plugin-opener = "=2.2.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

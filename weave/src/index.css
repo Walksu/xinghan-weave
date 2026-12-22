@@ -1,0 +1,370 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-sidebar: #F9F9F8;
+  --bg-main: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-subtle: #F4F4F2;
+  --bg-hover: #EFEFED;
+  --bg-active: #ECECE9;
+  --border-hairline: #E8E8E5;
+  --border-strong: #D6D6D1;
+  --ink-primary: #141413;
+  --ink-secondary: #686864;
+  --ink-muted: #989892;
+  --scroll-thumb: #E2E2DE;
+  --scroll-thumb-hover: #C9C9C3;
+}
+
+html.dark {
+  --bg-sidebar: #161615;
+  --bg-main: #1C1C1B;
+  --bg-elevated: #222220;
+  --bg-subtle: #262624;
+  --bg-hover: #2C2C29;
+  --bg-active: #30302C;
+  --border-hairline: #2E2E2A;
+  --border-strong: #3F3F3A;
+  --ink-primary: #F1F1EE;
+  --ink-secondary: #A4A49D;
+  --ink-muted: #76766F;
+  --scroll-thumb: #383834;
+  --scroll-thumb-hover: #4A4A44;
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background-color: var(--bg-main);
+    color: var(--ink-primary);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.font-mono-code {
+  font-family: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hairline scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+}
+
+/* Codex-inspired subtle transitions */
+.codex-btn-primary {
+  background-color: #141413;
+  color: #FFFFFF;
+  border: 1px solid #141413;
+  transition: background-color 140ms ease, transform 100ms ease;
+}
+.codex-btn-primary:hover {
+  background-color: #2B2B29;
+}
+.codex-btn-primary:active {
+  transform: scale(0.99);
+}
+
+html.dark .codex-btn-primary {
+  background-color: #EEEEEA;
+  color: #141413;
+  border-color: #EEEEEA;
+}
+html.dark .codex-btn-primary:hover {
+  background-color: #DCDCD6;
+  border-color: #DCDCD6;
+}
+
+.codex-btn-ghost {
+  background-color: #FFFFFF;
+  color: #141413;
+  border: 1px solid #E2E2DF;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.codex-btn-ghost:hover {
+  background-color: #F5F5F3;
+  border-color: #D2D2CC;
+}
+
+html.dark .codex-btn-ghost {
+  background-color: var(--bg-elevated);
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+html.dark .codex-btn-ghost:hover {
+  background-color: var(--bg-hover);
+  border-color: #4D4D47;
+}
+
+.codex-card {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.codex-card-interactive:hover {
+  border-color: #D2D2CC;
+}
+html.dark .codex-card-interactive:hover {
+  border-color: #4A4A44;
+}
+
+.nav-item {
+  border-radius: 8px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.nav-item:hover {
+  background-color: var(--bg-hover);
+}
+.nav-item.active {
+  background-color: var(--bg-active);
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.diff-add {
+  background-color: #ECFDF3;
+  color: #166534;
+}
+.diff-del {
+  background-color: #FEF2F2;
+  color: #991B1B;
+}
+
+html.dark .diff-add {
+  background-color: rgba(22, 163, 74, 0.14);
+  color: #86EFAC;
+}
+html.dark .diff-del {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: #FCA5A5;
+}
+
+/* ============================================================
+ * Warm Dark Theme semantic mapping for Tailwind utility tokens
+ * ============================================================ */
+html.dark .bg-white {
+  background-color: var(--bg-main);
+}
+html.dark .codex-card.bg-white,
+html.dark [role="dialog"] .bg-white,
+html.dark .shadow-lg.bg-white,
+html.dark .rounded-xl.border.bg-white {
+  background-color: var(--bg-elevated);
+}
+html.dark .bg-\[\#F9F9F8\] {
+  background-color: var(--bg-sidebar);
+}
+html.dark .bg-\[\#FAFAF9\] {
+  background-color: #20201E;
+}
+html.dark .bg-\[\#F7F7F5\] {
+  background-color: #242422;
+}
+html.dark .bg-\[\#F4F4F2\] {
+  background-color: var(--bg-subtle);
+}
+html.dark .bg-\[\#EFEFED\] {
+  background-color: var(--bg-hover);
+}
+html.dark .bg-\[\#ECECE9\] {
+  background-color: var(--bg-active);
+}
+html.dark .bg-\[\#E8E8E5\] {
+  background-color: #32322E;
+}
+
+/* Invert solid dark primary chips/buttons cleanly in dark mode */
+html.dark .bg-\[\#141413\].text-white {
+  background-color: #EEEEEA;
+  color: #141413;
+}
+html.dark .bg-\[\#141413\].text-white:hover,
+html.dark .hover\:bg-\[\#2B2B29\]:hover {
+  background-color: #DCDCD6;
+}
+
+/* Hover backgrounds */
+html.dark .hover\:bg-\[\#FAFAF9\]:hover {
+  background-color: #252522;
+}
+html.dark .hover\:bg-\[\#F7F7F5\]:hover,
+html.dark .hover\:bg-\[\#F4F4F2\]:hover {
+  background-color: var(--bg-hover);
+}
+html.dark .hover\:bg-\[\#F0F0ED\]:hover,
+html.dark .hover\:bg-\[\#EFEFED\]:hover,
+html.dark .hover\:bg-\[\#ECECE9\]:hover {
+  background-color: #32322E;
+}
+html.dark .hover\:bg-\[\#FEF2F2\]:hover {
+  background-color: rgba(239, 68, 68, 0.16);
+}
+
+/* Borders & Dividers */
+html.dark .border-\[\#E8E8E5\],
+html.dark .border-\[\#E5E5E1\],
+html.dark .border-\[\#E2E2DF\],
+html.dark .border-\[\#DFDFDB\],
+html.dark .border-\[\#EAEAE6\],
+html.dark .border-\[\#EFEFED\],
+html.dark .border-\[\#F0F0ED\] {
+  border-color: var(--border-hairline);
+}
+html.dark .border-\[\#D8D8D3\],
+html.dark .border-\[\#D6D6D1\],
+html.dark .border-\[\#D4D4CE\],
+html.dark .border-\[\#C8C8C2\] {
+  border-color: var(--border-strong);
+}
+html.dark .border-\[\#141413\],
+html.dark .focus\:border-\[\#141413\]:focus {
+  border-color: #9A9A92;
+}
+html.dark .hover\:border-\[\#CFCFC9\]:hover {
+  border-color: #4D4D47;
+}
+html.dark .divide-\[\#EFEFED\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border-hairline);
+}
+
+/* Rings */
+html.dark .ring-white {
+  --tw-ring-color: var(--bg-main);
+}
+html.dark .ring-\[\#F9F9F8\] {
+  --tw-ring-color: var(--bg-sidebar);
+}
+html.dark .ring-\[\#D6D6D1\],
+html.dark .hover\:ring-\[\#D6D6D1\]:hover {
+  --tw-ring-color: var(--border-strong);
+}
+
+/* Typography */
+html.dark .text-\[\#141413\] {
+  color: var(--ink-primary);
+}
+html.dark .text-\[\#3F3F3C\],
+html.dark .text-\[\#52524E\] {
+  color: #D2D2CC;
+}
+html.dark .text-\[\#686864\] {
+  color: var(--ink-secondary);
+}
+html.dark .text-\[\#989892\] {
+  color: var(--ink-muted);
+}
+html.dark .hover\:text-\[\#141413\]:hover {
+  color: #FFFFFF;
+}
+
+/* Semantic badges (Green / Red / Blue / Amber) */
+html.dark .bg-\[\#F0FDF4\],
+html.dark .bg-\[\#ECFDF3\] {
+  background-color: rgba(22, 163, 74, 0.14);
+}
+html.dark .border-\[\#BBF7D0\] {
+  border-color: rgba(74, 222, 128, 0.28);
+}
+html.dark .text-\[\#15803D\] {
+  color: #86EFAC;
+}
+
+html.dark .bg-\[\#FEF2F2\] {
+  background-color: rgba(239, 68, 68, 0.14);
+}
+html.dark .border-\[\#FECACA\] {
+  border-color: rgba(248, 113, 113, 0.28);
+}
+html.dark .text-\[\#991B1B\],
+html.dark .text-\[\#B42318\],
+html.dark .text-\[\#B91C1C\] {
+  color: #FCA5A5;
+}
+
+html.dark .bg-\[\#EFF6FF\] {
+  background-color: rgba(59, 130, 246, 0.15);
+}
+html.dark .border-\[\#BFDBFE\] {
+  border-color: rgba(96, 165, 250, 0.3);
+}
+html.dark .text-\[\#1D4ED8\] {
+  color: #93C5FD;
+}
+html.dark .ring-\[\#EFF6FF\] {
+  --tw-ring-color: rgba(59, 130, 246, 0.2);
+}
+
+html.dark .bg-\[\#FFFBEB\] {
+  background-color: rgba(217, 119, 6, 0.14);
+}
+html.dark .border-\[\#FDE68A\] {
+  border-color: rgba(251, 191, 36, 0.28);
+}
+html.dark .text-\[\#B45309\] {
+  color: #FCD34D;
+}
+
+/* Form Controls */
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark textarea,
+html.dark select {
+  background-color: var(--bg-subtle);
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: var(--ink-muted);
+}
+html.dark input:disabled,
+html.dark textarea:disabled,
+html.dark select:disabled {
+  background-color: #1F1F1D;
+  color: var(--ink-muted);
+}
+html.dark input[type="checkbox"] {
+  accent-color: #EEEEEA;
+}
+
+@keyframes pulseDot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+.animate-pulse-dot {
+  animation: pulseDot 1.8s ease-in-out infinite;
+}

@@ -1,6 +1,17 @@
 # Build & installer artifacts (exceeds GitHub 100MB file limit)
 **/dist-electron/
+**/target/
+weave/dist/
+*.exe
 *.exe.blockmap
+*.msi
+*.log
+
+# Local environment & secrets
+.env
+.env.*
+!.env.sample
+!.env.example
 
 # Dependencies & virtual environments
 **/node_modules/

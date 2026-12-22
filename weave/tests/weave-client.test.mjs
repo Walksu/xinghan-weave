@@ -1,0 +1,422 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, "..");
+
+async function loadTsModule(relPath) {
+  const result = await build({
+    entryPoints: [path.join(rootDir, relPath)],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    write: false,
+  });
+  const code = result.outputFiles[0].text;
+  const dataUrl = `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+  return import(dataUrl);
+}
+
+// Lightweight localStorage mock for Node environment
+function installWindowMock() {
+  const store = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+      clear: () => store.clear(),
+    },
+    crypto: {
+      getRandomValues: (arr) => {
+        for (let i = 0; i < arr.length; i++) arr[i] = i + 1;
+        return arr;
+      },
+    },
+  };
+  return store;
+}
+
+let storage;
+beforeEach(() => {
+  storage = installWindowMock();
+});
+
+test("settingsStorage migrates legacy HTTP backend URL to HTTPS", async () => {
+  const { loadSettings, DEFAULT_SETTINGS } = await loadTsModule(
+    "src/services/settingsStorage.ts",
+  );
+  storage.set(
+    "xinghan_weave_settings_v1",
+    JSON.stringify({ wanhuanApiBaseUrl: "http://122.51.249.16/" }),
+  );
+  const loaded = loadSettings();
+  assert.equal(loaded.wanhuanApiBaseUrl, "https://122.51.249.16");
+  assert.equal(loaded.theme, DEFAULT_SETTINGS.theme);
+
+  // Custom URL must remain untouched
+  storage.set(
+    "xinghan_weave_settings_v1",
+    JSON.stringify({ wanhuanApiBaseUrl: "http://192.168.1.10:5000" }),
+  );
+  assert.equal(loadSettings().wanhuanApiBaseUrl, "http://192.168.1.10:5000");
+});
+
+test("i18n helper localizes department names and tags cleanly", async () => {
+  const { localizeDeptName, localizeDeptTag } = await loadTsModule(
+    "src/services/i18n.ts",
+  );
+  assert.equal(localizeDeptName("code_general", "研发编码", false), "研发编码");
+  assert.equal(localizeDeptName("code_general", "研发编码", true), "Engineering");
+  assert.equal(localizeDeptTag("流水线", true), "Flow");
+  assert.equal(localizeDeptTag("OH", true), "OH");
+});
+
+test("authorizedJsonFetch performs single-flight refresh on concurrent 401s", async () => {
+  const auth = await loadTsModule("src/services/wanhuanAuth.ts");
+  auth.saveTokens("expired_access", "valid_refresh");
+
+  let refreshCalls = 0;
+  const authHeadersSeen = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const headers = new Headers(init.headers);
+    const bearer = headers.get("Authorization");
+
+    if (u.endsWith("/api/weave/oauth/refresh")) {
+      refreshCalls += 1;
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(bearer, "Bearer valid_refresh");
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            access_token: "fresh_access",
+            refresh_token: "fresh_refresh",
+            user: {
+              id: "U1",
+              user_pk: 1,
+              email: "a@test.com",
+              name: "Alice",
+              short_name: "A",
+              employee_no: null,
+              department: "集团总部",
+              position_title: "内部成员",
+              avatar_url: null,
+              is_verified: true,
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
+    authHeadersSeen.push(bearer);
+    if (bearer === "Bearer expired_access") {
+      return new Response(JSON.stringify({ message: "expired" }), { status: 401 });
+    }
+    return new Response(JSON.stringify({ success: true, data: [{ id: "wt_1" }] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  const [a, b] = await Promise.all([
+    auth.authorizedJsonFetch("https://122.51.249.16", "/api/weave/tasks"),
+    auth.authorizedJsonFetch("https://122.51.249.16", "/api/weave/approvals"),
+  ]);
+
+  assert.equal(refreshCalls, 1, "concurrent 401s must share one refresh request");
+  assert.deepEqual(a, [{ id: "wt_1" }]);
+  assert.deepEqual(b, [{ id: "wt_1" }]);
+  assert.equal(auth.getSavedToken(), "fresh_access");
+  assert.equal(auth.getSavedRefreshToken(), "fresh_refresh");
+  assert.ok(authHeadersSeen.includes("Bearer fresh_access"));
+});
+
+test("authorizedJsonFetch preserves tokens on temporary network outage", async () => {
+  const auth = await loadTsModule("src/services/wanhuanAuth.ts");
+  auth.saveTokens("keep_me", "keep_refresh");
+  globalThis.fetch = async () => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  await assert.rejects(() =>
+    auth.authorizedJsonFetch("https://122.51.249.16", "/api/weave/tasks"),
+  );
+  assert.equal(auth.getSavedToken(), "keep_me");
+  assert.equal(auth.getSavedRefreshToken(), "keep_refresh");
+});
+
+test("weaveApi sends expected routes, methods, and payloads", async () => {
+  const auth = await loadTsModule("src/services/wanhuanAuth.ts");
+  const api = await loadTsModule("src/services/weaveApi.ts");
+  auth.saveTokens("tok_ok", "ref_ok");
+
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({
+      url: String(url),
+      method: init.method,
+      body: init.body ? JSON.parse(init.body) : null,
+    });
+    return new Response(
+      JSON.stringify({ success: true, data: { ok: true } }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  await api.createWeaveTask("https://122.51.249.16/", {
+    title: "T1",
+    deptId: "code_general",
+    gatePolicy: "strict",
+    visibility: "dept",
+    assigneeId: "U1",
+    approverId: "U2",
+    description: "Desc",
+  });
+  await api.updateWeaveTask("https://122.51.249.16", "wt_1", { visibility: "private" });
+  await api.sendWeaveTaskFeedback("https://122.51.249.16", "wt_1", "Note", "auto");
+  await api.decideWeaveApproval("https://122.51.249.16", "wa_1", "reject", "Fix it");
+  await api.deleteWeaveTask("https://122.51.249.16", "wt_1");
+
+  assert.equal(calls[0].url, "https://122.51.249.16/api/weave/tasks");
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].body.approverId, "U2");
+
+  assert.equal(calls[1].url, "https://122.51.249.16/api/weave/tasks/wt_1");
+  assert.equal(calls[1].method, "PATCH");
+
+  assert.equal(calls[2].url, "https://122.51.249.16/api/weave/tasks/wt_1/feedback");
+  assert.equal(calls[2].method, "POST");
+
+  assert.equal(calls[3].url, "https://122.51.249.16/api/weave/approvals/wa_1/decision");
+  assert.equal(calls[3].body.decision, "reject");
+  assert.equal(calls[3].body.note, "Fix it");
+
+  assert.equal(calls[4].url, "https://122.51.249.16/api/weave/tasks/wt_1");
+  assert.equal(calls[4].method, "DELETE");
+});
+
+test("mergeSyncDelta upserts changes and purges tombstoned IDs", async () => {
+  const { mergeSyncDelta } = await loadTsModule("src/services/weaveCache.ts");
+
+  const initial = mergeSyncDelta(null, {
+    fullSync: true,
+    serverCursor: "2026-12-22T03:00:00+00:00",
+    tasks: [
+      { id: "wt_1", title: "Old", updatedAtIso: "2026-12-22T02:00:00+00:00" },
+      { id: "wt_2", title: "Keep", updatedAtIso: "2026-12-22T02:30:00+00:00" },
+    ],
+    approvals: [
+      { id: "wa_1", title: "A1", createdAtIso: "2026-12-22T02:00:00+00:00" },
+    ],
+    deletedTaskIds: [],
+    deletedApprovalIds: [],
+  });
+  assert.equal(initial.tasks.length, 2);
+  assert.equal(initial.tasks[0].id, "wt_2");
+
+  const next = mergeSyncDelta(initial, {
+    fullSync: false,
+    serverCursor: "2026-12-22T03:05:00+00:00",
+    tasks: [
+      { id: "wt_1", title: "Updated", updatedAtIso: "2026-12-22T03:04:00+00:00" },
+      { id: "wt_3", title: "New", updatedAtIso: "2026-12-22T03:05:00+00:00" },
+    ],
+    approvals: [],
+    deletedTaskIds: ["wt_2"],
+    deletedApprovalIds: ["wa_1"],
+  });
+
+  assert.equal(next.cursor, "2026-12-22T03:05:00+00:00");
+  assert.deepEqual(
+    next.tasks.map((t) => t.id),
+    ["wt_3", "wt_1"],
+  );
+  assert.equal(next.tasks[1].title, "Updated");
+  assert.equal(next.approvals.length, 0);
+});
+
+test("saveToken clears stale refresh token and subscribeAuthTokens notifies on updates", async () => {
+  const auth = await loadTsModule("src/services/wanhuanAuth.ts");
+  const events = [];
+  const unsub = auth.subscribeAuthTokens((snap) => {
+    events.push(snap);
+  });
+
+  auth.saveTokens("oauth_access", "oauth_refresh");
+  assert.equal(auth.getSavedToken(), "oauth_access");
+  assert.equal(auth.getSavedRefreshToken(), "oauth_refresh");
+
+  // Password login calls saveToken() and must clear stale OAuth refresh token
+  auth.saveToken("pw_access");
+  assert.equal(auth.getSavedToken(), "pw_access");
+  assert.equal(auth.getSavedRefreshToken(), null);
+
+  auth.clearToken();
+  assert.equal(auth.getSavedToken(), null);
+  assert.equal(auth.getSavedRefreshToken(), null);
+
+  unsub();
+  auth.saveToken("after_unsub");
+
+  assert.deepEqual(events, [
+    { token: "oauth_access", refreshToken: "oauth_refresh" },
+    { token: "pw_access", refreshToken: null },
+    { token: null, refreshToken: null },
+  ]);
+});
+
+test("authorizedJsonFetch notifies subscribeAuthTokens on silent background refresh", async () => {
+  const auth = await loadTsModule("src/services/wanhuanAuth.ts");
+  auth.saveTokens("expired_tok", "ref_tok_1");
+
+  const notifications = [];
+  const unsub = auth.subscribeAuthTokens((snap) => notifications.push(snap));
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const bearer = new Headers(init.headers).get("Authorization");
+    if (u.endsWith("/api/weave/oauth/refresh")) {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            access_token: "bg_fresh_access",
+            refresh_token: "bg_fresh_refresh",
+            user: {
+              id: "U1",
+              user_pk: 1,
+              email: "a@test.com",
+              name: "Alice",
+              short_name: "A",
+              employee_no: null,
+              department: "集团总部",
+              position_title: "内部成员",
+              avatar_url: null,
+              is_verified: true,
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (bearer === "Bearer expired_tok") {
+      return new Response(JSON.stringify({ message: "expired" }), { status: 401 });
+    }
+    return new Response(JSON.stringify({ success: true, data: { ok: true } }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  await auth.authorizedJsonFetch("https://122.51.249.16", "/api/weave/tasks");
+  unsub();
+
+  assert.deepEqual(notifications, [
+    { token: "bg_fresh_access", refreshToken: "bg_fresh_refresh" },
+  ]);
+});
+
+test("kernelClient.sendFollowup and configureKernel send expected headers and payloads", async () => {
+  const { kernelClient, configureKernel } = await loadTsModule(
+    "src/services/kernelClient.ts",
+  );
+  const conn = {
+    running: true,
+    url: "http://127.0.0.1:18790",
+    token: "wk_secret_tok",
+    error: null,
+  };
+
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({
+      url: String(url),
+      method: init.method,
+      tokenHeader: new Headers(init.headers).get("X-Weave-Kernel-Token"),
+      body: init.body ? JSON.parse(init.body) : null,
+    });
+    return new Response(
+      JSON.stringify({
+        success: true,
+        data: {
+          kernelOnline: true,
+          engineRunning: false,
+          engineStarting: false,
+          agentServerUrl: null,
+          sdkVersion: null,
+          hasAuthToken: true,
+          hasLlmKey: false,
+          llmModel: "openai/deepseek-chat",
+          activeTaskIds: ["wt_9"],
+          lastError: null,
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  await configureKernel(conn, {
+    clearLlmApiKey: true,
+    repoConcurrencyLock: false,
+    sdkPath: "D:\\sdk",
+  });
+  await kernelClient.sendFollowup(conn, "wt_9", "Add unit tests for parser");
+
+  assert.equal(calls[0].url, "http://127.0.0.1:18790/configure");
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].tokenHeader, "wk_secret_tok");
+  assert.equal(calls[0].body.clearLlmApiKey, true);
+  assert.equal(calls[0].body.repoConcurrencyLock, false);
+
+  assert.equal(calls[1].url, "http://127.0.0.1:18790/tasks/followup/wt_9");
+  assert.equal(calls[1].method, "POST");
+  assert.equal(calls[1].tokenHeader, "wk_secret_tok");
+  assert.deepEqual(calls[1].body, { message: "Add unit tests for parser" });
+});
+
+test("resolveOpenhandsOnline reflects engineRunning rather than kernelOnline", async () => {
+  const { resolveOpenhandsOnline, buildLlmKeyConfigurePatch } = await loadTsModule(
+    "src/hooks/useWeaveStore.ts",
+  );
+  assert.equal(
+    resolveOpenhandsOnline({ kernelOnline: true, engineRunning: false }),
+    false,
+  );
+  assert.equal(
+    resolveOpenhandsOnline({ kernelOnline: true, engineRunning: true }),
+    true,
+  );
+  assert.equal(
+    resolveOpenhandsOnline({ kernelOnline: false, engineRunning: false }),
+    false,
+  );
+
+  assert.deepEqual(buildLlmKeyConfigurePatch("", ""), {});
+  assert.deepEqual(buildLlmKeyConfigurePatch("", " sk-test "), {
+    llmApiKey: "sk-test",
+  });
+  assert.deepEqual(buildLlmKeyConfigurePatch("sk-test", ""), {
+    clearLlmApiKey: true,
+  });
+});
+
+test("OpenHandsModal aligns with R4 headless integration without :3000 web UI links", () => {
+  const modalPath = path.join(
+    rootDir,
+    "src/components/modals/OpenHandsModal.tsx",
+  );
+  const src = fs.readFileSync(modalPath, "utf8");
+  assert.equal(src.includes("localhost:3000"), false);
+  assert.equal(src.includes("conversations/new"), false);
+  assert.equal(src.includes("openExternalUrl"), false);
+  assert.ok(src.includes("weave-kernel.log"));
+  assert.ok(src.includes("activeTaskIds"));
+  assert.ok(src.includes("ohConversationId"));
+});
