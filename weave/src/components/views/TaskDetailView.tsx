@@ -22,6 +22,7 @@ interface TaskDetailViewProps {
   selectedPhaseIndex: number;
   expandedTraces: Record<string, boolean>;
   kernelStatus: KernelStatus | null;
+  activeLlmModel: string;
   onPauseTask: (taskId: string) => void;
   onResumeTask: (taskId: string) => void;
   onInterruptTask: (taskId: string) => void;
@@ -85,6 +86,7 @@ export function TaskDetailView({
   selectedPhaseIndex,
   expandedTraces,
   kernelStatus,
+  activeLlmModel,
   onPauseTask,
   onResumeTask,
   onInterruptTask,
@@ -95,9 +97,9 @@ export function TaskDetailView({
   onSendComposer,
 }: TaskDetailViewProps) {
   const [composerText, setComposerText] = useState("");
-  const [model, setModel] = useState("auto");
   const [activeFileIdx, setActiveFileIdx] = useState(0);
   const { t } = useI18n();
+  const effectiveModel = kernelStatus?.llmModel || activeLlmModel || "auto";
 
   const memberMap = useMemo(
     () => Object.fromEntries(members.map((m) => [m.id, m])),
@@ -117,7 +119,7 @@ export function TaskDetailView({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!composerText.trim()) return;
-    onSendComposer(composerText, model);
+    onSendComposer(composerText, effectiveModel);
     setComposerText("");
   };
 
@@ -519,16 +521,12 @@ export function TaskDetailView({
             />
             <div className="mt-2 pt-2 border-t border-[#F0F0ED] flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <select
-                  aria-label="模型路由"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  className="text-[11px] font-medium text-[#3F3F3C] bg-[#F7F7F5] border border-[#E5E5E1] rounded-full px-2.5 py-1 focus:outline-none focus:border-[#141413] cursor-pointer"
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] font-mono-code text-[#3F3F3C] bg-[#F7F7F5] border border-[#E5E5E1] rounded-full px-2.5 py-1"
+                  title={t("当前内核配置的编码模型", "Active model configured for weave-kernel")}
                 >
-                  <option value="auto">{t("路由：自动按部门选择", "Route: Auto by department")}</option>
-                  <option value="deepseek">DeepSeek-V4.1 ({t("代码/推理", "Code / Reasoning")})</option>
-                  <option value="claude">Claude Sonnet ({t("文档/跨工具", "Docs / Tools")})</option>
-                </select>
+                  <span>{effectiveModel}</span>
+                </span>
                 <span className="inline-flex items-center gap-1 text-[11px] text-[#686864] bg-[#F7F7F5] border border-[#E8E8E5] rounded-full px-2.5 py-1">
                   <Cpu className="w-3 h-3" />
                   <span>{task.engineLabel}</span>

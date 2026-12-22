@@ -150,6 +150,7 @@ export function App() {
             selectedPhaseIndex={store.selectedPhaseIndex}
             expandedTraces={store.expandedTraces}
             kernelStatus={store.kernelStatus}
+            activeLlmModel={store.settings.llmModel}
             onPauseTask={store.pauseKernelTask}
             onResumeTask={store.resumeKernelTask}
             onInterruptTask={store.interruptKernelTask}

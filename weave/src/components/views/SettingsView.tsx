@@ -16,7 +16,7 @@ import {
 import { Languages } from "lucide-react";
 import { localizeDeptName, localizeDeptTag, useI18n } from "../../services/i18n";
 import type { KernelStatus } from "../../services/kernelClient";
-import { probeOpenHands } from "../../services/openhandsProbe";
+import { probeLocalEndpoint } from "../../services/openhandsProbe";
 import { DEFAULT_SETTINGS } from "../../services/settingsStorage";
 import { checkBackendHealth } from "../../services/wanhuanAuth";
 import type {
@@ -103,6 +103,16 @@ export function SettingsView({
     ok: boolean;
     text: string;
   } | null>(null);
+  const [testingAix, setTestingAix] = useState(false);
+  const [aixHealthMsg, setAixHealthMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [testingOh, setTestingOh] = useState(false);
+  const [ohHealthMsg, setOhHealthMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     setDraft((prev) => ({
@@ -153,17 +163,28 @@ export function SettingsView({
     setDraft({ ...DEFAULT_SETTINGS });
   };
 
-  const handleTestConnection = async (label: string, url: string) => {
+  const handleTestConnection = async (label: "OpenHands" | "aiXdecision", url: string) => {
     if (label === "OpenHands") {
-      const ok = await probeOpenHands(url);
-      onNotify(
-        ok
-          ? t(`OpenHands (${url}) 连通正常`, `OpenHands (${url}) is reachable`)
-          : t(`未检测到 OpenHands 服务 (${url})`, `OpenHands not reachable at ${url}`),
-      );
+      setTestingOh(true);
+      setOhHealthMsg(null);
+      const res = await probeLocalEndpoint(url);
+      setTestingOh(false);
+      const text = res.ok
+        ? t(`端口可达 (${url})`, `Reachable (${url})`)
+        : t(`未检测到服务：${res.error || "不可达"}`, `Unreachable: ${res.error || "failed"}`);
+      setOhHealthMsg({ ok: res.ok, text });
+      onNotify(`OpenHands ${text}`);
       return;
     }
-    onNotify(t(`正在检测 ${label} (${url})...`, `Checking ${label} (${url})...`));
+    setTestingAix(true);
+    setAixHealthMsg(null);
+    const res = await probeLocalEndpoint(url);
+    setTestingAix(false);
+    const text = res.ok
+      ? t(`端口可达 (${url})`, `Reachable (${url})`)
+      : t(`未检测到服务：${res.error || "不可达"}`, `Unreachable: ${res.error || "failed"}`);
+    setAixHealthMsg({ ok: res.ok, text });
+    onNotify(`aiXdecision ${text}`);
   };
 
   const handleTestWanhuan = async () => {
@@ -546,29 +567,15 @@ export function SettingsView({
             <div className="space-y-4">
               <div className="codex-card p-5 space-y-4">
                 <div>
-                  <h2 className="text-[13px] font-semibold text-[#141413]">模型网关路由</h2>
+                  <h2 className="text-[13px] font-semibold text-[#141413]">
+                    {t("编码模型配置", "Coding Model Configuration")}
+                  </h2>
                   <p className="text-[12px] text-[#686864] mt-0.5">
-                    统一管理各部门 Agent 的默认模型与接口密钥
+                    {t(
+                      "保存后自动同步至内置 weave-kernel，直接作用于 OpenHands 编码会话",
+                      "Synced automatically to embedded weave-kernel for OpenHands coding runs",
+                    )}
                   </p>
-                </div>
-                <div>
-                  <label className="block text-[12px] font-medium text-[#3F3F3C] mb-1">
-                    默认路由策略
-                  </label>
-                  <select
-                    value={draft.defaultModelRoute}
-                    onChange={(e) =>
-                      update(
-                        "defaultModelRoute",
-                        e.target.value as WeaveSettings["defaultModelRoute"],
-                      )
-                    }
-                    className="w-full sm:w-72 rounded-lg border border-[#E2E2DF] bg-white px-3 py-2 text-[13px] focus:outline-none focus:border-[#141413]"
-                  >
-                    <option value="auto">自动按部门选择</option>
-                    <option value="deepseek">DeepSeek-V4.1 (代码/推理)</option>
-                    <option value="claude">Claude Sonnet (文档/跨工具)</option>
-                  </select>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -637,11 +644,19 @@ export function SettingsView({
               <div className="codex-card p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-[13px] font-semibold text-[#141413]">
-                      aiXdecision 决策门禁服务
-                    </h2>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-[13px] font-semibold text-[#141413]">
+                        {t("aiXdecision 决策门禁服务", "aiXdecision Gate Service")}
+                      </h2>
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#F4F4F2] border border-[#E5E5E1] text-[#686864]">
+                        {t("P3 预留", "Planned P3")}
+                      </span>
+                    </div>
                     <p className="text-[12px] text-[#686864] mt-0.5">
-                      用于软门禁裁决、交付完成度评估与防死循环检测（POST /v1/decisions）
+                      {t(
+                        "用于软门禁裁决与防死循环检测（当前仅支持连通性探测，尚未接入任务流）",
+                        "Reserved for soft-gate scoring and loop detection (probe only for now)",
+                      )}
                     </p>
                   </div>
                   <label className="inline-flex items-center gap-2 text-[12px] text-[#3F3F3C] cursor-pointer shrink-0">
@@ -653,7 +668,7 @@ export function SettingsView({
                       }
                       className="w-4 h-4 accent-[#141413]"
                     />
-                    <span>启用</span>
+                    <span>{t("启用", "Enable")}</span>
                   </label>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -661,20 +676,32 @@ export function SettingsView({
                     type="text"
                     value={draft.aixdecisionUrl}
                     disabled={!draft.aixdecisionEnabled}
-                    onChange={(e) => update("aixdecisionUrl", e.target.value)}
+                    onChange={(e) => {
+                      update("aixdecisionUrl", e.target.value);
+                      setAixHealthMsg(null);
+                    }}
                     className="flex-1 font-mono-code rounded-lg border border-[#E2E2DF] px-3 py-2 text-[12px] focus:outline-none focus:border-[#141413] disabled:bg-[#F7F7F5] disabled:text-[#989892]"
                   />
                   <button
                     type="button"
-                    disabled={!draft.aixdecisionEnabled}
+                    disabled={!draft.aixdecisionEnabled || testingAix}
                     onClick={() =>
                       handleTestConnection("aiXdecision", draft.aixdecisionUrl)
                     }
                     className="codex-btn-ghost px-3.5 py-2 rounded-lg text-[12px] font-medium shrink-0 disabled:opacity-40"
                   >
-                    测试连接
+                    {testingAix ? t("检测中...", "Testing...") : t("测试连接", "Test")}
                   </button>
                 </div>
+                {aixHealthMsg && (
+                  <div
+                    className={`text-[11.5px] ${
+                      aixHealthMsg.ok ? "text-[#15803D]" : "text-[#B42318]"
+                    }`}
+                  >
+                    {aixHealthMsg.text}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -815,25 +842,41 @@ export function SettingsView({
 
               <div>
                 <label className="block text-[12px] font-medium text-[#3F3F3C] mb-1">
-                  OpenHands 服务地址
+                  {t(
+                    "外部 OpenHands 探测地址（可选，内置内核自动分配空闲端口）",
+                    "External OpenHands Probe URL (optional; embedded kernel picks a free port)",
+                  )}
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={draft.openhandsBaseUrl}
-                    onChange={(e) => update("openhandsBaseUrl", e.target.value)}
+                    onChange={(e) => {
+                      update("openhandsBaseUrl", e.target.value);
+                      setOhHealthMsg(null);
+                    }}
                     className="flex-1 font-mono-code rounded-lg border border-[#E2E2DF] px-3 py-2 text-[12px] focus:outline-none focus:border-[#141413]"
                   />
                   <button
                     type="button"
+                    disabled={testingOh}
                     onClick={() =>
                       handleTestConnection("OpenHands", draft.openhandsBaseUrl)
                     }
-                    className="codex-btn-ghost px-3.5 py-2 rounded-lg text-[12px] font-medium shrink-0"
+                    className="codex-btn-ghost px-3.5 py-2 rounded-lg text-[12px] font-medium shrink-0 disabled:opacity-40"
                   >
-                    测试连接
+                    {testingOh ? t("检测中...", "Testing...") : t("测试连接", "Test")}
                   </button>
                 </div>
+                {ohHealthMsg && (
+                  <div
+                    className={`mt-2 text-[11.5px] ${
+                      ohHealthMsg.ok ? "text-[#15803D]" : "text-[#B42318]"
+                    }`}
+                  >
+                    {ohHealthMsg.text}
+                  </div>
+                )}
               </div>
 
               <div>

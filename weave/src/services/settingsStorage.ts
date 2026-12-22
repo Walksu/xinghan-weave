@@ -5,8 +5,8 @@ const STORAGE_KEY = "xinghan_weave_settings_v1";
 export const DEFAULT_SETTINGS: WeaveSettings = {
   theme: "light",
   autoStart: false,
-  userName: "南晚",
-  userRole: "集团架构负责人",
+  userName: "",
+  userRole: "",
   workspaceRoot: "D:\\万寰\\星瀚科技\\集团自动agent系统",
   desktopNotifications: true,
   language: "zh-CN",

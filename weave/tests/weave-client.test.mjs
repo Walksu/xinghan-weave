@@ -420,3 +420,20 @@ test("OpenHandsModal aligns with R4 headless integration without :3000 web UI li
   assert.ok(src.includes("activeTaskIds"));
   assert.ok(src.includes("ohConversationId"));
 });
+
+test("probeLocalEndpoint validates URLs and probes reachability truthfully", async () => {
+  const { probeLocalEndpoint } = await loadTsModule("src/services/openhandsProbe.ts");
+  assert.equal((await probeLocalEndpoint("")).ok, false);
+  assert.equal((await probeLocalEndpoint("not-a-url")).ok, false);
+  assert.equal((await probeLocalEndpoint("ftp://127.0.0.1:8090")).ok, false);
+
+  globalThis.fetch = async () => new Response("", { status: 200 });
+  assert.deepEqual(await probeLocalEndpoint("http://127.0.0.1:8090"), { ok: true });
+
+  globalThis.fetch = async () => {
+    throw new TypeError("ECONNREFUSED");
+  };
+  const down = await probeLocalEndpoint("http://127.0.0.1:8090");
+  assert.equal(down.ok, false);
+  assert.ok(down.error);
+});
