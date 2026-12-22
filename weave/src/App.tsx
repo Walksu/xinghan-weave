@@ -84,6 +84,7 @@ export function App() {
           currentUserId={store.currentUserId}
           members={store.members}
           departments={store.departments}
+          canManageDepartments={store.canManageDepartments}
           tasks={store.tasks}
           onCloseMobile={() => setSidebarMobileOpen(false)}
           onOpenNewTask={handleOpenNewTask}
@@ -97,6 +98,7 @@ export function App() {
           <SettingsView
             settings={store.settings}
             departments={store.departments}
+            canManageDepartments={store.canManageDepartments}
             isAuthenticated={store.isAuthenticated}
             currentUser={store.currentUser}
             authEmail={store.authEmail}
@@ -182,6 +184,7 @@ export function App() {
       <NewTaskModal
         open={newTaskModalOpen}
         members={store.members}
+        departments={store.departments}
         defaultAssigneeId={store.currentUserId}
         onClose={() => setNewTaskModalOpen(false)}
         onSubmit={store.createTask}
@@ -189,8 +192,11 @@ export function App() {
       <PluginModal
         open={pluginModalOpen}
         departments={store.departments}
+        canManage={store.canManageDepartments}
         onClose={() => setPluginModalOpen(false)}
-        onInstall={store.installPlugin}
+        onCreate={store.installPlugin}
+        onUpdate={store.updateDepartment}
+        onDelete={store.deleteDepartment}
       />
       <LoginModal
         open={loginModalOpen}

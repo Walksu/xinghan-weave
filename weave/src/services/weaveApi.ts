@@ -1,6 +1,8 @@
 import type {
   ApprovalItem,
   CreateTaskInput,
+  Department,
+  DepartmentPluginInput,
   TaskVisibility,
   WeaveTask,
 } from "../types/weave";
@@ -109,5 +111,51 @@ export async function decideWeaveApproval(
       method: "POST",
       body: JSON.stringify({ decision, note: note ?? "" }),
     },
+  );
+}
+
+export async function fetchWeaveDeptPlugins(
+  baseUrl: string,
+): Promise<{ items: Department[]; canManage: boolean }> {
+  return authorizedJsonFetch<{ items: Department[]; canManage: boolean }>(
+    baseUrl,
+    "/api/weave/dept-plugins",
+    { method: "GET" },
+  );
+}
+
+export async function createWeaveDeptPlugin(
+  baseUrl: string,
+  input: DepartmentPluginInput,
+): Promise<Department> {
+  return authorizedJsonFetch<Department>(baseUrl, "/api/weave/dept-plugins", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateWeaveDeptPlugin(
+  baseUrl: string,
+  deptId: string,
+  patch: Partial<Omit<DepartmentPluginInput, "id">>,
+): Promise<Department> {
+  return authorizedJsonFetch<Department>(
+    baseUrl,
+    `/api/weave/dept-plugins/${encodeURIComponent(deptId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    },
+  );
+}
+
+export async function deleteWeaveDeptPlugin(
+  baseUrl: string,
+  deptId: string,
+): Promise<{ id: string }> {
+  return authorizedJsonFetch<{ id: string }>(
+    baseUrl,
+    `/api/weave/dept-plugins/${encodeURIComponent(deptId)}`,
+    { method: "DELETE" },
   );
 }

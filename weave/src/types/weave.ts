@@ -19,9 +19,26 @@ export interface Member {
 export interface Department {
   id: string;
   name: string;
+  label?: string;
   icon: string;
   engine: string;
   tag: string;
+  description?: string;
+  isCoding?: boolean;
+  sortOrder?: number;
+  updatedAtIso?: string | null;
+}
+
+export interface DepartmentPluginInput {
+  id: string;
+  name: string;
+  label?: string;
+  icon: string;
+  engine: string;
+  tag: string;
+  description?: string;
+  isCoding?: boolean;
+  sortOrder?: number;
 }
 
 export interface TraceEntry {
@@ -177,4 +194,5 @@ export interface WanhuanMemberDto {
   position_title: string;
   avatar_url: string | null;
   is_verified: boolean;
+  can_manage_departments?: boolean;
 }

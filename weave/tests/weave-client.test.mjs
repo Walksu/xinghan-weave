@@ -437,3 +437,52 @@ test("probeLocalEndpoint validates URLs and probes reachability truthfully", asy
   assert.equal(down.ok, false);
   assert.ok(down.error);
 });
+
+test("weaveApi department plugin CRUD sends expected routes and methods", async () => {
+  const auth = await loadTsModule("src/services/wanhuanAuth.ts");
+  const api = await loadTsModule("src/services/weaveApi.ts");
+  auth.saveTokens("tok_admin", "ref_admin");
+
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({
+      url: String(url),
+      method: init.method,
+      body: init.body ? JSON.parse(init.body) : null,
+    });
+    return new Response(
+      JSON.stringify({ success: true, data: { ok: true } }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  await api.fetchWeaveDeptPlugins("https://122.51.249.16");
+  await api.createWeaveDeptPlugin("https://122.51.249.16", {
+    id: "content_ops",
+    name: "自媒体与内容",
+    icon: "pen-tool",
+    engine: "Native SDK",
+    tag: "轻量",
+    isCoding: false,
+    sortOrder: 60,
+  });
+  await api.updateWeaveDeptPlugin("https://122.51.249.16", "content_ops", {
+    name: "内容增长部",
+    tag: "混合",
+  });
+  await api.deleteWeaveDeptPlugin("https://122.51.249.16", "content_ops");
+
+  assert.equal(calls[0].url, "https://122.51.249.16/api/weave/dept-plugins");
+  assert.equal(calls[0].method, "GET");
+
+  assert.equal(calls[1].url, "https://122.51.249.16/api/weave/dept-plugins");
+  assert.equal(calls[1].method, "POST");
+  assert.equal(calls[1].body.id, "content_ops");
+
+  assert.equal(calls[2].url, "https://122.51.249.16/api/weave/dept-plugins/content_ops");
+  assert.equal(calls[2].method, "PATCH");
+  assert.equal(calls[2].body.name, "内容增长部");
+
+  assert.equal(calls[3].url, "https://122.51.249.16/api/weave/dept-plugins/content_ops");
+  assert.equal(calls[3].method, "DELETE");
+});

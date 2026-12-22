@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DEFAULT_DEPARTMENTS, OPTIONAL_PLUGINS } from "../data/catalog";
+import { DEFAULT_DEPARTMENTS } from "../data/catalog";
 import { getAutostartEnabled, setAutostartEnabled } from "../services/autostart";
 import {
   configureKernel,
@@ -35,11 +35,15 @@ import {
   subscribeAuthTokens,
 } from "../services/wanhuanAuth";
 import {
+  createWeaveDeptPlugin,
   createWeaveTask,
   decideWeaveApproval,
+  deleteWeaveDeptPlugin,
   deleteWeaveTask,
+  fetchWeaveDeptPlugins,
   sendWeaveTaskFeedback,
   syncWeaveDelta,
+  updateWeaveDeptPlugin,
   updateWeaveTask,
 } from "../services/weaveApi";
 import {
@@ -54,6 +58,7 @@ import type {
   ApprovalItem,
   CreateTaskInput,
   Department,
+  DepartmentPluginInput,
   Member,
   TaskVisibility,
   ThemeMode,
@@ -126,6 +131,7 @@ export function useWeaveStore() {
   const [departments, setDepartments] = useState<Department[]>(() =>
     DEFAULT_DEPARTMENTS.map((d) => ({ ...d })),
   );
+  const [canManageDepartments, setCanManageDepartments] = useState<boolean>(false);
   const [tasks, setTasks] = useState<WeaveTask[]>([]);
   const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
   const [settings, setSettings] = useState<WeaveSettings>(() => loadSettings());
@@ -173,6 +179,18 @@ export function useWeaveStore() {
     });
   }, []);
 
+  const refreshDeptPlugins = useCallback(async (baseUrl: string) => {
+    try {
+      const res = await fetchWeaveDeptPlugins(baseUrl);
+      if (Array.isArray(res.items)) {
+        setDepartments(res.items);
+      }
+      setCanManageDepartments(Boolean(res.canManage));
+    } catch {
+      // Keep current list on transient error
+    }
+  }, []);
+
   const persistSnapshot = useCallback(
     (baseUrl: string, userId: string, snap: WorkspaceCacheSnapshot) => {
       cacheSnapshotRef.current = snap;
@@ -201,6 +219,8 @@ export function useWeaveStore() {
     setIsAuthenticated(false);
     setAuthEmail(null);
     setAuthToken(null);
+    setCanManageDepartments(false);
+    setDepartments(DEFAULT_DEPARTMENTS.map((d) => ({ ...d })));
     setMembers([]);
     setCurrentUserId("");
     currentUserIdRef.current = "";
@@ -541,7 +561,10 @@ export function useWeaveStore() {
         setIsAuthenticated(true);
         setAuthEmail(me.email ?? null);
         setAuthToken(activeToken);
-        await syncWorkspaceData(baseUrl, { silent: true, userId: me.id });
+        await Promise.all([
+          syncWorkspaceData(baseUrl, { silent: true, userId: me.id }),
+          refreshDeptPlugins(baseUrl),
+        ]);
       } finally {
         if (!cancelled) setIsAuthChecking(false);
       }
@@ -550,7 +573,7 @@ export function useWeaveStore() {
     return () => {
       cancelled = true;
     };
-  }, [syncWorkspaceData]);
+  }, [refreshDeptPlugins, syncWorkspaceData]);
 
   // Lightweight cursor-based incremental sync every 20s while window is visible
   useEffect(() => {
@@ -617,10 +640,13 @@ export function useWeaveStore() {
       setIsAuthenticated(true);
       setAuthEmail(me.email ?? fallbackEmail ?? null);
       setAuthToken(token);
-      await syncWorkspaceData(settings.wanhuanApiBaseUrl, {
-        silent: false,
-        userId: me.id,
-      });
+      await Promise.all([
+        syncWorkspaceData(settings.wanhuanApiBaseUrl, {
+          silent: false,
+          userId: me.id,
+        }),
+        refreshDeptPlugins(settings.wanhuanApiBaseUrl),
+      ]);
       showToast(
         settings.language === "en-US"
           ? `Signed in as ${me.name}`
@@ -688,10 +714,13 @@ export function useWeaveStore() {
       setCurrentUserId(me.id);
       currentUserIdRef.current = me.id;
       setAuthEmail(me.email ?? authEmail);
-      await syncWorkspaceData(settings.wanhuanApiBaseUrl, {
-        silent: false,
-        userId: me.id,
-      });
+      await Promise.all([
+        syncWorkspaceData(settings.wanhuanApiBaseUrl, {
+          silent: false,
+          userId: me.id,
+        }),
+        refreshDeptPlugins(settings.wanhuanApiBaseUrl),
+      ]);
       showToast(
         settings.language === "en-US"
           ? `Synced ${mapped.length} members & tasks`
@@ -915,25 +944,67 @@ export function useWeaveStore() {
   );
 
   const installPlugin = useCallback(
-    (pluginId: string) => {
-      const plugin = OPTIONAL_PLUGINS.find((p) => p.id === pluginId);
-      if (!plugin) return;
-      setDepartments((prev) => {
-        if (prev.some((d) => d.id === pluginId)) return prev;
-        return [
-          ...prev,
-          {
-            id: plugin.id,
-            name: plugin.name,
-            icon: plugin.icon,
-            engine: plugin.engine,
-            tag: plugin.tag,
-          },
-        ];
-      });
-      showToast(`已热加载部门插件：${plugin.name}`);
+    async (input: DepartmentPluginInput) => {
+      const created = await createWeaveDeptPlugin(
+        settings.wanhuanApiBaseUrl,
+        input,
+      );
+      setDepartments((prev) =>
+        [...prev, created].sort(
+          (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0),
+        ),
+      );
+      showToast(
+        settings.language === "en-US"
+          ? `Added department: ${created.name}`
+          : `已添加部门插件：${created.name}`,
+      );
     },
-    [showToast],
+    [settings.language, settings.wanhuanApiBaseUrl, showToast],
+  );
+
+  const updateDepartment = useCallback(
+    async (
+      deptId: string,
+      patch: Partial<Omit<DepartmentPluginInput, "id">>,
+    ) => {
+      const updated = await updateWeaveDeptPlugin(
+        settings.wanhuanApiBaseUrl,
+        deptId,
+        patch,
+      );
+      setDepartments((prev) =>
+        prev
+          .map((d) => (d.id === deptId ? updated : d))
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+      );
+      showToast(
+        settings.language === "en-US"
+          ? `Updated department: ${updated.name}`
+          : `已更新部门插件：${updated.name}`,
+      );
+    },
+    [settings.language, settings.wanhuanApiBaseUrl, showToast],
+  );
+
+  const deleteDepartment = useCallback(
+    async (deptId: string) => {
+      await deleteWeaveDeptPlugin(settings.wanhuanApiBaseUrl, deptId);
+      setDepartments((prev) => prev.filter((d) => d.id !== deptId));
+      setSelectedDeptId((prev) => {
+        if (prev === deptId) {
+          setActiveView("all");
+          return null;
+        }
+        return prev;
+      });
+      showToast(
+        settings.language === "en-US"
+          ? "Department plugin removed"
+          : "已删除部门插件",
+      );
+    },
+    [settings.language, settings.wanhuanApiBaseUrl, showToast],
   );
 
   const createTask = useCallback(
@@ -1162,6 +1233,7 @@ export function useWeaveStore() {
     expandedTraces,
     rejectingApprovalId,
     departments,
+    canManageDepartments,
     tasks,
     approvals,
     settings,
@@ -1190,6 +1262,8 @@ export function useWeaveStore() {
     setRejectingApprovalId,
     confirmRejectItem,
     installPlugin,
+    updateDepartment,
+    deleteDepartment,
     createTask,
     sendComposerFeedback,
   };

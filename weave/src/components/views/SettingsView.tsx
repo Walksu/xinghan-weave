@@ -30,6 +30,7 @@ import type {
 interface SettingsViewProps {
   settings: WeaveSettings;
   departments: Department[];
+  canManageDepartments: boolean;
   isAuthenticated: boolean;
   currentUser: Member;
   authEmail: string | null;
@@ -73,6 +74,7 @@ const THEME_OPTIONS: Array<{
 export function SettingsView({
   settings,
   departments,
+  canManageDepartments,
   isAuthenticated,
   currentUser,
   authEmail,
@@ -931,14 +933,20 @@ export function SettingsView({
                       )}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onOpenPluginModal}
-                    className="codex-btn-primary px-3 py-1.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    <span>{t("接入新部门", "Add plugin")}</span>
-                  </button>
+                  {canManageDepartments ? (
+                    <button
+                      type="button"
+                      onClick={onOpenPluginModal}
+                      className="codex-btn-primary px-3 py-1.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      <span>{t("管理部门插件", "Manage plugins")}</span>
+                    </button>
+                  ) : (
+                    <span className="shrink-0 text-[11px] text-[#686864] bg-[#F4F4F2] border border-[#E5E5E1] px-2.5 py-1 rounded-full">
+                      {t("仅 15688532358@163.com 可管理", "Admin only")}
+                    </span>
+                  )}
                 </div>
                 <div className="divide-y divide-[#EFEFED] border border-[#E8E8E5] rounded-xl overflow-hidden">
                   {departments.map((d) => (

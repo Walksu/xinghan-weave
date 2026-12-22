@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useI18n } from "../../services/i18n";
-import type { CreateTaskInput, Member, TaskVisibility } from "../../types/weave";
+import type {
+  CreateTaskInput,
+  Department,
+  Member,
+  TaskVisibility,
+} from "../../types/weave";
 import { Modal } from "../ui/Modal";
 
 interface NewTaskModalProps {
   open: boolean;
   members: Member[];
+  departments: Department[];
   defaultAssigneeId: string;
   onClose: () => void;
   onSubmit: (input: CreateTaskInput) => Promise<void>;
@@ -25,6 +31,7 @@ function isAbsoluteRepoPath(val: string): boolean {
 export function NewTaskModal({
   open,
   members,
+  departments,
   defaultAssigneeId,
   onClose,
   onSubmit,
@@ -46,11 +53,18 @@ export function NewTaskModal({
       const fallback = defaultAssigneeId || members[0]?.id || "";
       setAssigneeId(fallback);
       setApproverId(fallback);
+      if (departments.length > 0 && !departments.some((d) => d.id === deptId)) {
+        setDeptId(departments[0].id);
+      }
       setError(null);
     }
-  }, [open, defaultAssigneeId, members]);
+  }, [open, defaultAssigneeId, members, departments, deptId]);
 
-  const isCodingDept = CODING_DEPT_IDS.has(deptId);
+  const selectedDept = departments.find((d) => d.id === deptId);
+  const isCodingDept =
+    selectedDept?.isCoding !== undefined
+      ? Boolean(selectedDept.isCoding)
+      : CODING_DEPT_IDS.has(deptId);
   const trimmedRepo = repoPath.trim();
   const repoLooksRelative = isCodingDept && trimmedRepo.length > 0 && !isAbsoluteRepoPath(trimmedRepo);
 
@@ -148,21 +162,11 @@ export function NewTaskModal({
               onChange={(e) => setDeptId(e.target.value)}
               className="w-full rounded-lg border border-[#E2E2DF] bg-white px-3 py-2 text-[13px] focus:outline-none focus:border-[#141413]"
             >
-              <option value="cross_domain">
-                {t("跨部门协同 (PRD → OpenHands 编码)", "Cross-Dept (PRD → OpenHands)")}
-              </option>
-              <option value="code_general">
-                {t("研发编码 (OpenHands 直达)", "Engineering (OpenHands)")}
-              </option>
-              <option value="product_writing">
-                {t("产品与规格 (PRD / BOM 轻量引擎)", "Product & Specs (Native SDK)")}
-              </option>
-              <option value="robotics_and_glasses">
-                {t("机器人与眼镜 (OpenHands + 仿真门禁)", "Robotics & Glass (OpenHands)")}
-              </option>
-              <option value="ai_frontier">
-                {t("AI 前沿算法 (混合引擎)", "AI Research (Hybrid)")}
-              </option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.engine})
+                </option>
+              ))}
             </select>
           </div>
           <div>

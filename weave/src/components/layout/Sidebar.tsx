@@ -1,17 +1,22 @@
 import { useMemo, useState } from "react";
 import {
+  Briefcase,
   Code2,
   Cpu,
+  Database,
   FileText,
   GitMerge,
+  Globe,
   Headphones,
   Inbox,
   Layers,
+  MessageSquare,
   PenTool,
   Plus,
-  PlusCircle,
   Settings,
+  Shield,
   Sparkles,
+  Wrench,
 } from "lucide-react";
 import { localizeDeptName, localizeDeptTag, useI18n } from "../../services/i18n";
 import type { ActiveView, Department, Member, WeaveTask } from "../../types/weave";
@@ -26,6 +31,7 @@ interface SidebarProps {
   currentUserId: string;
   members: Member[];
   departments: Department[];
+  canManageDepartments: boolean;
   tasks: WeaveTask[];
   onCloseMobile: () => void;
   onOpenNewTask: () => void;
@@ -43,6 +49,13 @@ const DEPT_ICONS: Record<string, typeof FileText> = {
   sparkles: Sparkles,
   "pen-tool": PenTool,
   headphones: Headphones,
+  layers: Layers,
+  shield: Shield,
+  briefcase: Briefcase,
+  database: Database,
+  globe: Globe,
+  wrench: Wrench,
+  "message-square": MessageSquare,
 };
 
 export function Sidebar({
@@ -54,6 +67,7 @@ export function Sidebar({
   currentUserId,
   members,
   departments,
+  canManageDepartments,
   tasks,
   onCloseMobile,
   onOpenNewTask,
@@ -180,14 +194,16 @@ export function Sidebar({
                 );
               })}
             </nav>
-            <button
-              type="button"
-              onClick={onOpenPluginModal}
-              className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg text-[12px] text-[#686864] hover:text-[#141413] hover:bg-[#EFEFED] flex items-center gap-2 transition"
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span>{t("接入新部门插件", "Add department plugin")}</span>
-            </button>
+            {canManageDepartments && (
+              <button
+                type="button"
+                onClick={onOpenPluginModal}
+                className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg text-[12px] text-[#686864] hover:text-[#141413] hover:bg-[#EFEFED] flex items-center gap-2 transition"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>{t("管理部门插件", "Manage departments")}</span>
+              </button>
+            )}
           </div>
 
           {/* Recent collaborations with mini segmented toggle */}
