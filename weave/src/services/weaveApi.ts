@@ -30,8 +30,8 @@ export async function fetchWeaveTasks(baseUrl: string): Promise<WeaveTask[]> {
 export async function createWeaveTask(
   baseUrl: string,
   input: CreateTaskInput,
-): Promise<{ task: WeaveTask; approval: ApprovalItem }> {
-  return authorizedJsonFetch<{ task: WeaveTask; approval: ApprovalItem }>(
+): Promise<{ task: WeaveTask; approval: ApprovalItem | null }> {
+  return authorizedJsonFetch<{ task: WeaveTask; approval: ApprovalItem | null }>(
     baseUrl,
     "/api/weave/tasks",
     {

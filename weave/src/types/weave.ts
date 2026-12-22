@@ -5,6 +5,7 @@ export type PhaseStatus = "done" | "active" | "pending";
 export type ApprovalStatus = "pending" | "approved" | "rejected";
 export type ArtifactType = "prd_bom" | "code_patch";
 export type TaskVisibility = "private" | "dept" | "cross_dept";
+export type AgentType = "openhands_coder" | "manual";
 
 export interface Member {
   id: string;
@@ -21,8 +22,8 @@ export interface Department {
   name: string;
   label?: string;
   icon: string;
-  engine: string;
-  tag: string;
+  engine?: string;
+  tag?: string;
   description?: string;
   isCoding?: boolean;
   sortOrder?: number;
@@ -34,8 +35,8 @@ export interface DepartmentPluginInput {
   name: string;
   label?: string;
   icon: string;
-  engine: string;
-  tag: string;
+  engine?: string;
+  tag?: string;
   description?: string;
   isCoding?: boolean;
   sortOrder?: number;
@@ -105,6 +106,7 @@ export interface WeaveTask {
   title: string;
   deptId: string;
   deptLabel: string;
+  agentType?: AgentType;
   engineLabel: string;
   status: TaskStatus;
   visibility: TaskVisibility;
@@ -147,6 +149,7 @@ export interface ApprovalItem {
 export interface CreateTaskInput {
   title: string;
   deptId: string;
+  agentType: AgentType;
   gatePolicy: "strict" | "final_only";
   visibility: TaskVisibility;
   assigneeId: string;

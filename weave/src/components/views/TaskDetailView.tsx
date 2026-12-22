@@ -187,8 +187,9 @@ export function TaskDetailView({
           )}
           {kernelStatus?.kernelOnline &&
             (kernelStatus.activeTaskIds.includes(task.id) ||
-              task.executionState === "running" ||
-              task.executionState === "paused") && (
+              (task.agentType === "openhands_coder" &&
+                (task.executionState === "running" ||
+                  task.executionState === "paused"))) && (
               <div className="inline-flex items-center gap-1 rounded-full border border-[#E5E5E1] bg-[#F7F7F5] px-1.5 py-0.5">
                 {task.executionState === "paused" ? (
                   <button
@@ -521,15 +522,21 @@ export function TaskDetailView({
             />
             <div className="mt-2 pt-2 border-t border-[#F0F0ED] flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span
-                  className="inline-flex items-center gap-1 text-[11px] font-mono-code text-[#3F3F3C] bg-[#F7F7F5] border border-[#E5E5E1] rounded-full px-2.5 py-1"
-                  title={t("当前内核配置的编码模型", "Active model configured for weave-kernel")}
-                >
-                  <span>{effectiveModel}</span>
-                </span>
+                {task.agentType === "openhands_coder" && (
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] font-mono-code text-[#3F3F3C] bg-[#F7F7F5] border border-[#E5E5E1] rounded-full px-2.5 py-1"
+                    title={t("当前内核配置的编码模型", "Active model configured for weave-kernel")}
+                  >
+                    <span>{effectiveModel}</span>
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1 text-[11px] text-[#686864] bg-[#F7F7F5] border border-[#E8E8E5] rounded-full px-2.5 py-1">
                   <Cpu className="w-3 h-3" />
-                  <span>{task.engineLabel}</span>
+                  <span>
+                    {task.agentType === "openhands_coder"
+                      ? t("OpenHands 编码 Agent", "OpenHands Coder")
+                      : t("仅人工协作", "Manual")}
+                  </span>
                 </span>
               </div>
               <button

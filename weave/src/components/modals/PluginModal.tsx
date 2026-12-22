@@ -55,18 +55,21 @@ const ICON_OPTIONS = [
   { id: "message-square", label: "沟通", Icon: MessageSquare },
 ];
 
-const ENGINE_PRESETS = ["Native SDK", "OpenHands", "Orchestrator", "Hybrid"];
-const TAG_PRESETS = ["轻量", "OH", "流水线", "混合"];
+type OrgDepartmentForm = {
+  id: string;
+  name: string;
+  label: string;
+  icon: string;
+  description: string;
+  sortOrder: number;
+};
 
-const EMPTY_FORM: DepartmentPluginInput = {
+const EMPTY_FORM: OrgDepartmentForm = {
   id: "",
   name: "",
   label: "",
   icon: "file-text",
-  engine: "Native SDK",
-  tag: "轻量",
   description: "",
-  isCoding: false,
   sortOrder: 100,
 };
 
@@ -82,7 +85,7 @@ export function PluginModal({
   const { t } = useI18n();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<DepartmentPluginInput>(EMPTY_FORM);
+  const [form, setForm] = useState<OrgDepartmentForm>(EMPTY_FORM);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +102,7 @@ export function PluginModal({
     setError(null);
   };
 
-  const startCreate = (preset?: Partial<DepartmentPluginInput>) => {
+  const startCreate = (preset?: Partial<OrgDepartmentForm>) => {
     setEditingId(null);
     setConfirmDeleteId(null);
     setError(null);
@@ -124,10 +127,7 @@ export function PluginModal({
       name: dept.name,
       label: dept.label || dept.name,
       icon: dept.icon || "file-text",
-      engine: dept.engine || "Native SDK",
-      tag: dept.tag || "轻量",
       description: dept.description || "",
-      isCoding: Boolean(dept.isCoding),
       sortOrder: dept.sortOrder ?? 100,
     });
     setShowForm(true);
@@ -154,14 +154,11 @@ export function PluginModal({
     }
     setSubmitting(true);
     try {
-      const payload = {
+      const payload: Omit<DepartmentPluginInput, "id"> = {
         name: trimmedName,
-        label: (form.label || trimmedName).trim(),
+        label: form.label.trim() || trimmedName,
         icon: form.icon,
-        engine: form.engine.trim() || "Native SDK",
-        tag: form.tag.trim() || "轻量",
-        description: (form.description || "").trim(),
-        isCoding: Boolean(form.isCoding),
+        description: form.description.trim(),
         sortOrder: Number.isFinite(Number(form.sortOrder))
           ? Number(form.sortOrder)
           : 100,
@@ -176,7 +173,7 @@ export function PluginModal({
       setError(
         err instanceof Error
           ? err.message
-          : t("保存部门插件失败", "Failed to save department plugin"),
+          : t("保存部门失败", "Failed to save department"),
       );
     } finally {
       setSubmitting(false);
@@ -195,7 +192,7 @@ export function PluginModal({
       setError(
         err instanceof Error
           ? err.message
-          : t("删除部门插件失败", "Failed to delete department plugin"),
+          : t("删除部门失败", "Failed to delete department"),
       );
     } finally {
       setSubmitting(false);
@@ -207,12 +204,12 @@ export function PluginModal({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-[15px] font-semibold text-[#141413]">
-            {t("管理部门工作台插件", "Manage Department Workbenches")}
+            {t("管理部门与团队", "Manage Departments & Teams")}
           </h3>
           <p className="text-[12px] text-[#686864] mt-0.5">
             {t(
-              "实时同步至云端数据库，修改后全员客户端生效；仅限管理员账号 15688532358@163.com 操作。",
-              "Synced to cloud database; restricted to admin account 15688532358@163.com.",
+              "维护纯组织架构部门与团队，实时同步至云端数据库；仅限管理员账号 15688532358@163.com 操作。",
+              "Manage organizational departments and teams synced to cloud database; restricted to admin 15688532358@163.com.",
             )}
           </p>
         </div>
@@ -230,8 +227,8 @@ export function PluginModal({
           <Lock className="w-4 h-4 shrink-0" />
           <span>
             {t(
-              "当前账号为只读权限，仅 15688532358@163.com 可新增、修改或删除部门插件。",
-              "Read-only access. Only 15688532358@163.com can add, edit, or delete department plugins.",
+              "当前账号为只读权限，仅 15688532358@163.com 可新增、修改或删除部门与团队。",
+              "Read-only access. Only 15688532358@163.com can add, edit, or delete departments.",
             )}
           </span>
         </div>
@@ -259,10 +256,7 @@ export function PluginModal({
                     name: preset.name,
                     label: preset.name,
                     icon: preset.icon,
-                    engine: preset.engine,
-                    tag: preset.tag,
                     description: preset.description,
-                    isCoding: false,
                   })
                 }
                 className="codex-btn-ghost px-2.5 py-1 rounded-full text-[11px] font-medium"
@@ -277,7 +271,7 @@ export function PluginModal({
             className="codex-btn-primary px-3 py-1.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{t("新增部门插件", "New department")}</span>
+            <span>{t("新增部门 / 团队", "New department")}</span>
           </button>
         </div>
       )}
@@ -292,7 +286,7 @@ export function PluginModal({
             <span className="text-[12.5px] font-semibold text-[#141413]">
               {editingId
                 ? t(`编辑部门：${editingId}`, `Edit: ${editingId}`)
-                : t("新增部门插件", "New department plugin")}
+                : t("新增部门 / 团队", "New department / team")}
             </span>
             <button
               type="button"
@@ -337,46 +331,20 @@ export function PluginModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-medium text-[#3F3F3C] mb-1">
-                {t("右侧短标签", "Badge tag")}
+                {t("简称 / 展示标签（可选，默认同名称）", "Short label (optional)")}
               </label>
               <input
                 type="text"
-                required
-                value={form.tag}
+                value={form.label}
                 onChange={(e) =>
-                  setForm((f) => ({ ...f, tag: e.target.value }))
+                  setForm((f) => ({ ...f, label: e.target.value }))
                 }
-                list="weave-tag-presets"
+                placeholder={form.name || t("默认与显示名称一致", "Defaults to name")}
                 className="w-full rounded-lg border border-[#E2E2DF] bg-white px-2.5 py-1.5 text-[12px] focus:outline-none focus:border-[#141413]"
               />
-              <datalist id="weave-tag-presets">
-                {TAG_PRESETS.map((p) => (
-                  <option key={p} value={p} />
-                ))}
-              </datalist>
-            </div>
-            <div>
-              <label className="block text-[11px] font-medium text-[#3F3F3C] mb-1">
-                {t("执行引擎", "Engine")}
-              </label>
-              <input
-                type="text"
-                required
-                value={form.engine}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, engine: e.target.value }))
-                }
-                list="weave-engine-presets"
-                className="w-full rounded-lg border border-[#E2E2DF] bg-white px-2.5 py-1.5 text-[12px] focus:outline-none focus:border-[#141413]"
-              />
-              <datalist id="weave-engine-presets">
-                {ENGINE_PRESETS.map((p) => (
-                  <option key={p} value={p} />
-                ))}
-              </datalist>
             </div>
             <div>
               <label className="block text-[11px] font-medium text-[#3F3F3C] mb-1">
@@ -384,7 +352,7 @@ export function PluginModal({
               </label>
               <input
                 type="number"
-                value={form.sortOrder ?? 100}
+                value={form.sortOrder}
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
@@ -424,36 +392,23 @@ export function PluginModal({
 
           <div>
             <label className="block text-[11px] font-medium text-[#3F3F3C] mb-1">
-              {t("说明（可选）", "Description (optional)")}
+              {t("职责说明（可选）", "Description (optional)")}
             </label>
             <input
               type="text"
-              value={form.description ?? ""}
+              value={form.description}
               onChange={(e) =>
                 setForm((f) => ({ ...f, description: e.target.value }))
               }
-              placeholder="简述该部门的职责与适用工作流..."
+              placeholder={t(
+                "简述该部门或小队的职责范围与协作内容...",
+                "Describe the team's responsibilities...",
+              )}
               className="w-full rounded-lg border border-[#E2E2DF] bg-white px-2.5 py-1.5 text-[12px] focus:outline-none focus:border-[#141413]"
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3 pt-1 flex-wrap">
-            <label className="inline-flex items-center gap-2 text-[12px] text-[#3F3F3C] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(form.isCoding)}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, isCoding: e.target.checked }))
-                }
-                className="w-4 h-4 accent-[#141413]"
-              />
-              <span>
-                {t(
-                  "编码部门（任务将通过 OpenHands 无头内核执行）",
-                  "Coding department (runs on headless OpenHands kernel)",
-                )}
-              </span>
-            </label>
+          <div className="flex items-center justify-end gap-3 pt-1">
             <button
               type="submit"
               disabled={submitting}
@@ -473,7 +428,7 @@ export function PluginModal({
       <div className="mt-4 max-h-[340px] overflow-y-auto divide-y divide-[#EFEFED] border border-[#E8E8E5] rounded-xl bg-white">
         {departments.length === 0 ? (
           <div className="p-6 text-center text-[12px] text-[#989892]">
-            {t("暂无部门工作台", "No departments configured")}
+            {t("暂无部门或团队", "No departments configured")}
           </div>
         ) : (
           departments.map((dept) => {
@@ -493,18 +448,16 @@ export function PluginModal({
                       <span className="text-[12.5px] font-medium text-[#141413]">
                         {dept.name}
                       </span>
-                      <span className="text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-[#F7F7F5] border border-[#E5E5E1] text-[#686864]">
-                        {dept.tag}
-                      </span>
-                      {dept.isCoding && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8]">
-                          {t("编码内核", "Coding")}
+                      {dept.label && dept.label !== dept.name && (
+                        <span className="text-[11px] text-[#686864]">
+                          ({dept.label})
                         </span>
                       )}
                     </div>
                     <div className="text-[10.5px] font-mono-code text-[#989892] truncate">
-                      {dept.id} · {dept.engine}
+                      {dept.id}
                       {dept.sortOrder !== undefined ? ` · #${dept.sortOrder}` : ""}
+                      {dept.description ? ` · ${dept.description}` : ""}
                     </div>
                   </div>
                 </div>

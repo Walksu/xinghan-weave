@@ -209,7 +209,7 @@ class KernelRuntime:
                     me_id
                     and isinstance(task_obj, dict)
                     and is_coding_task_owned_by(task_obj, me_id)
-                    and task_obj.get("ohConversationId")
+                    and str(task_obj.get("ohConversationId") or "").strip()
                 ):
                     self.start_engine()
                     with self.lock:
@@ -240,7 +240,10 @@ class KernelRuntime:
                             is_coding_task_owned_by(t, me_id)
                             and (
                                 (t.get("status") == "running" and t.get("executionState") == "queued")
-                                or (t.get("executionState") in ("running", "paused") and t.get("ohConversationId"))
+                                or (
+                                    t.get("executionState") in ("running", "paused")
+                                    and str(t.get("ohConversationId") or "").strip()
+                                )
                             )
                             for t in tasks
                             if isinstance(t, dict)

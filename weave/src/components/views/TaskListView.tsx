@@ -45,11 +45,7 @@ export function TaskListView({
         t.collaboratorIds.includes(currentUserId),
     );
     if (mode === "all") return visibleToUser;
-    return visibleToUser.filter(
-      (t) =>
-        t.deptId === department?.id ||
-        (department?.id === "code_general" && Boolean(t.ohSessionUrl)),
-    );
+    return visibleToUser.filter((t) => t.deptId === department?.id);
   }, [tasks, mode, department?.id, currentUserId]);
 
   const deptMembers = useMemo(() => {
@@ -98,8 +94,8 @@ export function TaskListView({
     mode === "all"
       ? t("全部任务", "All Tasks")
       : department
-        ? t(`${department.name}工作台`, localizeDeptName(department.id, department.name, isEn))
-        : t("部门工作台", "Department");
+        ? localizeDeptName(department.id, department.name, isEn)
+        : t("部门与团队", "Department");
 
   const filterPills: Array<{ key: FilterKey; label: string }> = [
     { key: "all", label: t("全部", "All") },
@@ -137,12 +133,6 @@ export function TaskListView({
               {t(`${deptMembers.length} 位成员`, `${deptMembers.length} members`)}
             </span>
           </button>
-
-          {department && (
-            <span className="hidden md:inline-flex items-center text-[11px] font-mono-code px-2.5 py-1 rounded-full bg-[#F7F7F5] border border-[#E5E5E1] text-[#3F3F3C]">
-              {t(`引擎：${department.engine}`, `Engine: ${department.engine}`)}
-            </span>
-          )}
         </div>
       </div>
 
@@ -221,46 +211,60 @@ export function TaskListView({
             </div>
           ) : (
             <div className="codex-card overflow-hidden divide-y divide-[#EFEFED]">
-              {filteredTasks.map((t) => {
-                const assignee = memberMap[t.assigneeId];
-                const rowMembers = t.collaboratorIds
+              {filteredTasks.map((task) => {
+                const assignee = memberMap[task.assigneeId];
+                const rowMembers = task.collaboratorIds
                   .map((id) => memberMap[id])
                   .filter(Boolean) as Member[];
+                const isOpenHands = task.agentType === "openhands_coder";
 
                 return (
                   <button
-                    key={t.id}
+                    key={task.id}
                     type="button"
-                    onClick={() => onOpenTask(t.id)}
+                    onClick={() => onOpenTask(task.id)}
                     className="w-full px-5 py-4 text-left hover:bg-[#FAFAF9] transition flex items-center justify-between gap-4"
                   >
                     {/* Left: Title + metadata */}
                     <div className="min-w-0 flex-1">
-                      <div className="text-[13.5px] font-semibold text-[#141413] truncate">
-                        {t.title}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[13.5px] font-semibold text-[#141413] truncate">
+                          {task.title}
+                        </span>
+                        <span
+                          className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${
+                            isOpenHands
+                              ? "bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]"
+                              : "bg-[#F7F7F5] border-[#E5E5E1] text-[#686864]"
+                          }`}
+                        >
+                          {isOpenHands
+                            ? t("OpenHands 编码", "OpenHands Coder")
+                            : t("人工协作", "Manual")}
+                        </span>
                       </div>
                       <div className="mt-1 flex items-center gap-2 text-[11.5px] text-[#686864] flex-wrap">
-                        <span>{t.deptLabel}</span>
+                        <span>{task.deptLabel}</span>
                         <span>·</span>
                         <span className="font-mono-code">
-                          {t.diffStats.startsWith("+") ? (
+                          {task.diffStats.startsWith("+") ? (
                             <>
                               <span className="text-[#15803D]">
-                                {t.diffStats.split(" ")[0]}
+                                {task.diffStats.split(" ")[0]}
                               </span>{" "}
                               <span className="text-[#B91C1C]">
-                                {t.diffStats.split(" ")[1]}
+                                {task.diffStats.split(" ")[1]}
                               </span>
                             </>
                           ) : (
-                            <span className="text-[#3F3F3C]">{t.diffStats}</span>
+                            <span className="text-[#3F3F3C]">{task.diffStats}</span>
                           )}
                         </span>
-                        {t.branch && (
+                        {task.branch && (
                           <>
                             <span>·</span>
                             <span className="font-mono-code text-[#989892]">
-                              {t.branch}
+                              {task.branch}
                             </span>
                           </>
                         )}
@@ -270,7 +274,7 @@ export function TaskListView({
                     {/* Right: Visibility + Owner Avatars + Status + Time */}
                     <div className="flex items-center gap-3.5 shrink-0">
                       <div className="hidden md:flex">
-                        <VisibilityBadge visibility={t.visibility} />
+                        <VisibilityBadge visibility={task.visibility} />
                       </div>
 
                       <div className="hidden sm:flex items-center gap-2 w-[108px]">
@@ -285,11 +289,11 @@ export function TaskListView({
                       </div>
 
                       <div className="w-[74px] flex justify-start">
-                        <StatusPill status={t.status} />
+                        <StatusPill status={task.status} />
                       </div>
 
                       <span className="text-[11.5px] text-[#686864] hidden lg:inline w-[64px] text-right tabular-nums">
-                        {t.updatedAt}
+                        {task.updatedAt}
                       </span>
                     </div>
                   </button>

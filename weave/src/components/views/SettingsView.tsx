@@ -14,7 +14,7 @@ import {
   Sun,
 } from "lucide-react";
 import { Languages } from "lucide-react";
-import { localizeDeptName, localizeDeptTag, useI18n } from "../../services/i18n";
+import { localizeDeptName, useI18n } from "../../services/i18n";
 import type { KernelStatus } from "../../services/kernelClient";
 import { probeLocalEndpoint } from "../../services/openhandsProbe";
 import { DEFAULT_SETTINGS } from "../../services/settingsStorage";
@@ -57,7 +57,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: typeof Settings }> = [
   { id: "general", label: "通用", icon: SlidersHorizontal },
   { id: "models", label: "模型与决策", icon: Sparkles },
   { id: "openhands", label: "OpenHands 引擎", icon: Cpu },
-  { id: "plugins", label: "部门插件", icon: Plug },
+  { id: "plugins", label: "部门与 Agent", icon: Plug },
 ];
 
 const THEME_OPTIONS: Array<{
@@ -271,7 +271,7 @@ export function SettingsView({
                         ? t("模型与决策", "Models & Decision")
                         : tab.id === "openhands"
                           ? t("OpenHands 引擎", "OpenHands")
-                          : t("部门插件", "Plugins")}
+                          : t("部门与 Agent", "Depts & Agents")}
                   </span>
                 </button>
               );
@@ -915,21 +915,23 @@ export function SettingsView({
             </div>
           )}
 
-          {/* Plugins Tab */}
+          {/* Departments & Agents Tab */}
           {activeTab === "plugins" && (
-            <div className="codex-card p-5 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
+            <div className="space-y-4">
+              {/* Card 1: Pure Organizational Departments & Teams */}
+              <div className="codex-card p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
                     <h2 className="text-[13px] font-semibold text-[#141413]">
                       {t(
-                        `已挂载部门插件（${departments.length}）`,
-                        `Installed Department Plugins (${departments.length})`,
+                        `部门与团队（${departments.length}）`,
+                        `Departments & Teams (${departments.length})`,
                       )}
                     </h2>
                     <p className="text-[12px] text-[#686864] mt-0.5">
                       {t(
-                        "目录：WEAVE/weave-domains/ · 热加载独立域包，零修改内核",
-                        "Path: WEAVE/weave-domains/ · Hot-load domain packs without touching core",
+                        "纯组织架构划分，用于任务归属与协作视野，不绑定具体执行引擎。",
+                        "Pure organizational structure for task ownership and collaboration; decoupled from execution engines.",
                       )}
                     </p>
                   </div>
@@ -940,7 +942,7 @@ export function SettingsView({
                       className="codex-btn-primary px-3 py-1.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0"
                     >
                       <PlusCircle className="w-3.5 h-3.5" />
-                      <span>{t("管理部门插件", "Manage plugins")}</span>
+                      <span>{t("管理部门与团队", "Manage departments")}</span>
                     </button>
                   ) : (
                     <span className="shrink-0 text-[11px] text-[#686864] bg-[#F4F4F2] border border-[#E5E5E1] px-2.5 py-1 rounded-full">
@@ -958,15 +960,82 @@ export function SettingsView({
                         <div className="text-[13px] font-medium text-[#141413]">
                           {localizeDeptName(d.id, d.name, isEn)}
                         </div>
-                        <div className="text-[11px] font-mono-code text-[#989892]">
-                          {d.id} · {t("引擎", "Engine")} {d.engine}
+                        <div className="text-[11px] font-mono-code text-[#989892] truncate">
+                          {d.id}
+                          {d.description ? ` · ${d.description}` : ""}
                         </div>
                       </div>
-                      <span className="shrink-0 text-[10px] font-mono-code px-2 py-0.5 rounded-full bg-[#F4F4F2] border border-[#E5E5E1] text-[#686864]">
-                        {localizeDeptTag(d.tag, isEn)}
-                      </span>
                     </div>
                   ))}
+                </div>
+              </div>
+
+              {/* Card 2: Agent Plugins / Execution Engines */}
+              <div className="codex-card p-5 space-y-4">
+                <div>
+                  <h2 className="text-[13px] font-semibold text-[#141413]">
+                    {t("Agent 插件 / 执行引擎", "Agent Plugins / Engines")}
+                  </h2>
+                  <p className="text-[12px] text-[#686864] mt-0.5">
+                    {t(
+                      "执行引擎在发起具体任务时按需选择，不与所属部门强绑定；以下仅列出当前已真实就绪的执行能力。",
+                      "Execution engines are chosen per task rather than tied to departments. Only ready capabilities are listed below.",
+                    )}
+                  </p>
+                </div>
+
+                <div className="divide-y divide-[#EFEFED] border border-[#E8E8E5] rounded-xl overflow-hidden">
+                  <div className="px-4 py-3 flex items-start justify-between gap-3 bg-white">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[13px] font-medium text-[#141413]">
+                          {t("OpenHands 编码 Agent", "OpenHands Coding Agent")}
+                        </span>
+                        <span className="text-[10.5px] font-mono-code px-1.5 py-0.5 rounded bg-[#F7F7F5] border border-[#E5E5E1] text-[#686864]">
+                          openhands_coder
+                        </span>
+                      </div>
+                      <div className="text-[11.5px] text-[#686864] mt-0.5">
+                        {t(
+                          "通过内置无头 weave-kernel 调度；任务填写本地仓库绝对路径后自动入队执行改代码与测试。",
+                          "Dispatched via embedded headless weave-kernel when a local repository path is provided.",
+                        )}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D]">
+                      {t("已就绪", "Ready")}
+                    </span>
+                  </div>
+
+                  <div className="px-4 py-3 flex items-start justify-between gap-3 bg-white">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[13px] font-medium text-[#141413]">
+                          {t("仅人工协作（不调自动 Agent）", "Manual Collaboration (No Agent)")}
+                        </span>
+                        <span className="text-[10.5px] font-mono-code px-1.5 py-0.5 rounded bg-[#F7F7F5] border border-[#E5E5E1] text-[#686864]">
+                          manual
+                        </span>
+                      </div>
+                      <div className="text-[11.5px] text-[#686864] mt-0.5">
+                        {t(
+                          "用于文档评审、需求流转与人工审批门禁，绝不入队至 weave-kernel。",
+                          "For human review, approvals, and coordination; never queued to weave-kernel.",
+                        )}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[#F4F4F2] border border-[#E5E5E1] text-[#3F3F3C]">
+                      {t("已就绪", "Ready")}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-[#FAFAF9] border border-[#E8E8E5] px-3.5 py-2.5 text-[11.5px] text-[#686864]">
+                  {t(
+                    "规划中说明：其他 P2 领域 Agent（如文档撰写、客服工单等独立执行器）尚未接入上线，当前界面不展示未就绪的虚拟选项。",
+                    "Note: Additional P2 domain agents are not yet enabled; unbuilt agents are intentionally omitted.",
+                  )}
+                </div>
               </div>
             </div>
           )}

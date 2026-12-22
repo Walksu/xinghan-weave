@@ -18,7 +18,7 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
-import { localizeDeptName, localizeDeptTag, useI18n } from "../../services/i18n";
+import { localizeDeptName, useI18n } from "../../services/i18n";
 import type { ActiveView, Department, Member, WeaveTask } from "../../types/weave";
 import { MemberAvatar } from "../ui/MemberAvatar";
 
@@ -96,6 +96,21 @@ export function Sidebar({
     return tasks.filter((t) => t.visibility !== "private");
   }, [tasks, recentScope, currentUserId]);
 
+  const deptTaskCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const task of tasks) {
+      const visible =
+        task.visibility !== "private" ||
+        task.creatorId === currentUserId ||
+        task.assigneeId === currentUserId ||
+        task.collaboratorIds.includes(currentUserId);
+      if (visible) {
+        counts[task.deptId] = (counts[task.deptId] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [tasks, currentUserId]);
+
   return (
     <>
       {openMobile && (
@@ -165,14 +180,14 @@ export function Sidebar({
           <div>
             <div className="px-2.5 mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-medium text-[#989892] tracking-wide">
-                {t("部门工作台", "Departments")}
+                {t("部门与团队", "Departments & Teams")}
               </span>
-              <span className="text-[10px] text-[#989892]">{t("插件化", "Plugins")}</span>
             </div>
-            <nav className="space-y-0.5" aria-label={t("部门工作台", "Departments")}>
+            <nav className="space-y-0.5" aria-label={t("部门与团队", "Departments & Teams")}>
               {departments.map((d) => {
                 const Icon = DEPT_ICONS[d.icon] ?? FileText;
                 const isActive = activeView === "dept" && selectedDeptId === d.id;
+                const count = deptTaskCounts[d.id] ?? 0;
                 return (
                   <button
                     key={d.id}
@@ -187,8 +202,8 @@ export function Sidebar({
                       <Icon className="w-3.5 h-3.5 text-[#686864] shrink-0" />
                       <span className="truncate">{localizeDeptName(d.id, d.name, isEn)}</span>
                     </span>
-                    <span className="text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-white/80 border border-[#E5E5E1] text-[#686864] shrink-0">
-                      {localizeDeptTag(d.tag, isEn)}
+                    <span className="tabular-nums text-[11px] text-[#989892] shrink-0">
+                      {count}
                     </span>
                   </button>
                 );
@@ -201,7 +216,7 @@ export function Sidebar({
                 className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg text-[12px] text-[#686864] hover:text-[#141413] hover:bg-[#EFEFED] flex items-center gap-2 transition"
               >
                 <Settings className="w-3.5 h-3.5" />
-                <span>{t("管理部门插件", "Manage departments")}</span>
+                <span>{t("管理部门与团队", "Manage departments")}</span>
               </button>
             )}
           </div>

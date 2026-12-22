@@ -957,7 +957,7 @@ export function useWeaveStore() {
       showToast(
         settings.language === "en-US"
           ? `Added department: ${created.name}`
-          : `已添加部门插件：${created.name}`,
+          : `已添加部门：${created.name}`,
       );
     },
     [settings.language, settings.wanhuanApiBaseUrl, showToast],
@@ -981,7 +981,7 @@ export function useWeaveStore() {
       showToast(
         settings.language === "en-US"
           ? `Updated department: ${updated.name}`
-          : `已更新部门插件：${updated.name}`,
+          : `已更新部门：${updated.name}`,
       );
     },
     [settings.language, settings.wanhuanApiBaseUrl, showToast],
@@ -1000,8 +1000,8 @@ export function useWeaveStore() {
       });
       showToast(
         settings.language === "en-US"
-          ? "Department plugin removed"
-          : "已删除部门插件",
+          ? "Department removed"
+          : "已删除部门",
       );
     },
     [settings.language, settings.wanhuanApiBaseUrl, showToast],
@@ -1011,8 +1011,9 @@ export function useWeaveStore() {
     async (input: CreateTaskInput) => {
       const res = await createWeaveTask(settings.wanhuanApiBaseUrl, input);
       setTasks((prev) => [res.task, ...prev]);
-      if (res.approval) {
-        setApprovals((prev) => [res.approval, ...prev]);
+      const createdApproval = res.approval;
+      if (createdApproval) {
+        setApprovals((prev) => [createdApproval, ...prev]);
       }
       setSelectedTaskId(res.task.id);
       setSelectedPhaseIndex(0);
@@ -1031,7 +1032,9 @@ export function useWeaveStore() {
       const trimmed = text.trim();
       if (!trimmed || !selectedTask) return;
       try {
-        const hasRepo = Boolean(selectedTask.repoPath?.trim());
+        const isOpenHandsExec =
+          selectedTask.agentType === "openhands_coder" &&
+          Boolean(selectedTask.repoPath?.trim());
         const conn = kernelConnRef.current;
         const isKernelOnline = Boolean(
           conn?.running && conn.url && kernelStatus?.kernelOnline,
@@ -1041,7 +1044,10 @@ export function useWeaveStore() {
           ["idle", "awaiting_review", "completed", "needs_intervention"].includes(
             selectedTask.executionState,
           );
-        const shouldRequeue = hasRepo && (!isKernelOnline || isIdleOrTerminal);
+        const shouldRequeue =
+          isOpenHandsExec &&
+          selectedTask.executionState !== "awaiting_intake" &&
+          (!isKernelOnline || isIdleOrTerminal);
 
         const updated = shouldRequeue
           ? await authorizedJsonFetch<WeaveTask>(
@@ -1064,7 +1070,12 @@ export function useWeaveStore() {
         setSelectedPhaseIndex(Math.max(0, updated.phases.length - 1));
 
         let forwarded = false;
-        if (hasRepo && isKernelOnline && conn) {
+        if (
+          isOpenHandsExec &&
+          selectedTask.executionState !== "awaiting_intake" &&
+          isKernelOnline &&
+          conn
+        ) {
           try {
             const st = await sendFollowup(conn, selectedTask.id, trimmed);
             setKernelStatus(st);

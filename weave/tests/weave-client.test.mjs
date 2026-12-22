@@ -486,3 +486,98 @@ test("weaveApi department plugin CRUD sends expected routes and methods", async 
   assert.equal(calls[3].url, "https://122.51.249.16/api/weave/dept-plugins/content_ops");
   assert.equal(calls[3].method, "DELETE");
 });
+
+test("weaveApi.createWeaveTask sends agentType and createWeaveDeptPlugin supports pure organizational fields", async () => {
+  const auth = await loadTsModule("src/services/wanhuanAuth.ts");
+  const api = await loadTsModule("src/services/weaveApi.ts");
+  auth.saveTokens("tok_ok", "ref_ok");
+
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({
+      url: String(url),
+      method: init.method,
+      body: init.body ? JSON.parse(init.body) : null,
+    });
+    return new Response(
+      JSON.stringify({ success: true, data: { ok: true } }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  await api.createWeaveTask("https://122.51.249.16", {
+    title: "Automated Task",
+    deptId: "product_writing",
+    agentType: "openhands_coder",
+    gatePolicy: "final_only",
+    visibility: "dept",
+    assigneeId: "U1",
+    approverId: "U2",
+    repoPath: "D:\\repos\\docs-gen",
+    description: "Run coder agent",
+  });
+  await api.createWeaveTask("https://122.51.249.16", {
+    title: "Manual Task",
+    deptId: "code_general",
+    agentType: "manual",
+    gatePolicy: "strict",
+    visibility: "dept",
+    assigneeId: "U1",
+    approverId: "U2",
+    description: "Human review only",
+  });
+  await api.createWeaveDeptPlugin("https://122.51.249.16", {
+    id: "growth_team",
+    name: "增长团队",
+    label: "增长组",
+    icon: "globe",
+    sortOrder: 70,
+    description: "市场与增长协同",
+  });
+
+  assert.equal(calls[0].url, "https://122.51.249.16/api/weave/tasks");
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].body.agentType, "openhands_coder");
+  assert.equal(calls[0].body.deptId, "product_writing");
+
+  assert.equal(calls[1].url, "https://122.51.249.16/api/weave/tasks");
+  assert.equal(calls[1].method, "POST");
+  assert.equal(calls[1].body.agentType, "manual");
+  assert.equal(calls[1].body.deptId, "code_general");
+
+  assert.equal(calls[2].url, "https://122.51.249.16/api/weave/dept-plugins");
+  assert.equal(calls[2].method, "POST");
+  assert.equal(calls[2].body.id, "growth_team");
+  assert.equal(calls[2].body.name, "增长团队");
+  assert.equal("engine" in calls[2].body, false);
+  assert.equal("tag" in calls[2].body, false);
+  assert.equal("isCoding" in calls[2].body, false);
+});
+
+test("Sidebar, PluginModal, and NewTaskModal enforce department vs agent decoupling", () => {
+  const sidebarSrc = fs.readFileSync(
+    path.join(rootDir, "src/components/layout/Sidebar.tsx"),
+    "utf8",
+  );
+  assert.ok(sidebarSrc.includes("部门与团队"));
+  assert.equal(sidebarSrc.includes("插件化"), false);
+  assert.equal(sidebarSrc.includes("d.tag"), false);
+
+  const pluginModalSrc = fs.readFileSync(
+    path.join(rootDir, "src/components/modals/PluginModal.tsx"),
+    "utf8",
+  );
+  assert.ok(pluginModalSrc.includes("管理部门与团队"));
+  assert.equal(/setEngine|setTag|setIsCoding/.test(pluginModalSrc), false);
+  assert.equal(/\b(engine|tag|isCoding)\s*:/.test(pluginModalSrc), false);
+  assert.equal(/\bd\.(engine|tag|isCoding)\b/.test(pluginModalSrc), false);
+
+  const newTaskModalSrc = fs.readFileSync(
+    path.join(rootDir, "src/components/modals/NewTaskModal.tsx"),
+    "utf8",
+  );
+  assert.ok(newTaskModalSrc.includes("openhands_coder"));
+  assert.ok(newTaskModalSrc.includes("manual"));
+  assert.equal(newTaskModalSrc.includes("isCoding"), false);
+  assert.equal(/native_sdk|hybrid_runner|custom_agent/.test(newTaskModalSrc), false);
+});

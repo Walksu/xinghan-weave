@@ -368,6 +368,7 @@ class KernelTestCase(unittest.TestCase):
                 "id": "wt_1",
                 "title": "Task 1",
                 "deptId": "code_general",
+                "agentType": "openhands_coder",
                 "status": "running",
                 "executionState": "queued",
                 "repoPath": str(repo),
@@ -406,6 +407,7 @@ class KernelTestCase(unittest.TestCase):
                     "id": "wt_other",
                     "title": "Other user task",
                     "deptId": "code_general",
+                    "agentType": "openhands_coder",
                     "status": "running",
                     "executionState": "queued",
                     "repoPath": r"D:\nonexistent\other\repo",
@@ -417,6 +419,7 @@ class KernelTestCase(unittest.TestCase):
                     "id": "wt_norepo",
                     "title": "No repo",
                     "deptId": "code_general",
+                    "agentType": "openhands_coder",
                     "status": "running",
                     "executionState": "queued",
                     "repoPath": "",
@@ -427,6 +430,7 @@ class KernelTestCase(unittest.TestCase):
                     "id": "wt_bad_perm",
                     "title": "Bad path + 403",
                     "deptId": "code_general",
+                    "agentType": "openhands_coder",
                     "status": "running",
                     "executionState": "queued",
                     "repoPath": str(Path(tmp) / "missing_dir"),
@@ -438,6 +442,7 @@ class KernelTestCase(unittest.TestCase):
                     "id": "wt_mine",
                     "title": "My task",
                     "deptId": "robotics_and_glasses",
+                    "agentType": "openhands_coder",
                     "status": "running",
                     "executionState": "queued",
                     "repoPath": str(repo),
@@ -475,6 +480,7 @@ class KernelTestCase(unittest.TestCase):
                 "id": "wt_p",
                 "title": "Paused task",
                 "deptId": "code_general",
+                "agentType": "openhands_coder",
                 "status": "running",
                 "executionState": "queued",
                 "repoPath": str(repo),
@@ -518,6 +524,7 @@ class KernelTestCase(unittest.TestCase):
                 "id": "wt_rework",
                 "title": "Rework Task",
                 "deptId": "code_general",
+                "agentType": "openhands_coder",
                 "status": "running",
                 "executionState": "queued",
                 "repoPath": str(repo),
@@ -555,6 +562,7 @@ class KernelTestCase(unittest.TestCase):
                     "id": "wt_live",
                     "title": "Live after restart",
                     "deptId": "code_general",
+                    "agentType": "openhands_coder",
                     "status": "running",
                     "executionState": "paused",
                     "repoPath": str(repo),
@@ -565,6 +573,7 @@ class KernelTestCase(unittest.TestCase):
                     "id": "wt_gone",
                     "title": "Missing after restart",
                     "deptId": "code_general",
+                    "agentType": "openhands_coder",
                     "status": "running",
                     "executionState": "running",
                     "repoPath": str(repo2),
@@ -665,8 +674,8 @@ class KernelTestCase(unittest.TestCase):
                 adapter = MagicMock()
                 adapter.start_conversation.side_effect = [{"id": "c1"}, {"id": "c2"}]
                 w2 = KernelWorker(runtime.cfg, cloud, adapter)
-                t1 = {"id": "a", "title": "A", "deptId": "code_general", "repoPath": str(repo), "assigneeId": "U1"}
-                t2 = {"id": "b", "title": "B", "deptId": "code_general", "repoPath": str(repo), "assigneeId": "U1"}
+                t1 = {"id": "a", "title": "A", "deptId": "code_general", "agentType": "openhands_coder", "repoPath": str(repo), "assigneeId": "U1"}
+                t2 = {"id": "b", "title": "B", "deptId": "code_general", "agentType": "openhands_coder", "repoPath": str(repo), "assigneeId": "U1"}
                 self.assertTrue(w2.dispatch_one(t1))
                 self.assertTrue(w2.dispatch_one(t2))
 
@@ -723,6 +732,179 @@ class KernelTestCase(unittest.TestCase):
             release.set()
             action_thread.join(timeout=2)
             st_thread.join(timeout=2)
+
+    def test_agent_type_routing_predicate_tick_dispatch_and_adopt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            cfg = _make_cfg(tmp)
+
+            # 1. Predicate checks: routing depends solely on agentType == 'openhands_coder' + repoPath
+            self.assertTrue(
+                is_coding_task_owned_by(
+                    {
+                        "deptId": "product_writing",
+                        "agentType": "openhands_coder",
+                        "repoPath": str(repo),
+                        "assigneeId": "U1",
+                    },
+                    "U1",
+                )
+            )
+            for bad_agent in ("manual", "", None):
+                payload = {
+                    "deptId": "code_general",
+                    "repoPath": str(repo),
+                    "assigneeId": "U1",
+                }
+                if bad_agent is not None:
+                    payload["agentType"] = bad_agent
+                else:
+                    payload["agentType"] = None
+                self.assertFalse(is_coding_task_owned_by(payload, "U1"))
+            self.assertFalse(
+                is_coding_task_owned_by(
+                    {"deptId": "code_general", "repoPath": str(repo), "assigneeId": "U1"},
+                    "U1",
+                )
+            )
+
+            # 2. dispatch_one & adopt_task guard against manual and legacy tasks
+            cloud = MagicMock()
+            cloud.get_me.return_value = {"id": "U1"}
+            adapter = MagicMock()
+            adapter.start_conversation.return_value = {"id": "conv-pw"}
+            adapter.get_conversation.return_value = {"id": "conv-adopt", "execution_status": "running"}
+            adapter.search_events.return_value = {"items": []}
+
+            worker = KernelWorker(cfg, cloud, adapter)
+            manual_task = {
+                "id": "wt_manual",
+                "title": "Manual in code_general",
+                "deptId": "code_general",
+                "agentType": "manual",
+                "status": "running",
+                "executionState": "queued",
+                "repoPath": str(repo),
+                "ohConversationId": "conv-old",
+                "assigneeId": "U1",
+            }
+            legacy_missing = {
+                "id": "wt_legacy_missing",
+                "title": "Legacy missing agentType",
+                "deptId": "code_general",
+                "status": "running",
+                "executionState": "queued",
+                "repoPath": str(repo),
+                "ohConversationId": "conv-old-2",
+                "assigneeId": "U1",
+            }
+            legacy_none = {**legacy_missing, "id": "wt_legacy_none", "agentType": None}
+
+            for t in (manual_task, legacy_missing, legacy_none):
+                self.assertFalse(worker.dispatch_one(t))
+                self.assertFalse(worker.adopt_task(t))
+            adapter.start_conversation.assert_not_called()
+            adapter.get_conversation.assert_not_called()
+
+            # 3. tick routes only openhands_coder task (even under product_writing)
+            pw_coder = {
+                "id": "wt_pw_oh",
+                "title": "Product Writing Code Task",
+                "deptId": "product_writing",
+                "agentType": "openhands_coder",
+                "status": "running",
+                "executionState": "queued",
+                "repoPath": str(repo),
+                "assigneeId": "U1",
+            }
+            cloud.list_tasks.return_value = [manual_task, legacy_missing, legacy_none, pw_coder]
+            worker.tick()
+            self.assertEqual(worker.active_task_ids(), ["wt_pw_oh"])
+            adapter.start_conversation.assert_called_once()
+
+            # adopt_task succeeds for openhands_coder under product_writing
+            worker2 = KernelWorker(cfg, cloud, adapter)
+            pw_adopt = {
+                "id": "wt_pw_adopt",
+                "title": "Adopt PW Task",
+                "deptId": "product_writing",
+                "agentType": "openhands_coder",
+                "status": "running",
+                "executionState": "running",
+                "repoPath": str(repo),
+                "ohConversationId": "conv-adopt",
+                "assigneeId": "U1",
+            }
+            self.assertTrue(worker2.adopt_task(pw_adopt))
+            self.assertEqual(worker2.active_task_ids(), ["wt_pw_adopt"])
+
+    def test_runtime_worker_loop_lazy_start_gates_on_agent_type(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            cfg = _make_cfg(tmp)
+
+            # Case 1: Only manual / legacy queued tasks -> start_engine NOT called
+            runtime1 = KernelRuntime(cfg, "ctrl-secret")
+            cloud1 = MagicMock()
+            cloud1.get_me.return_value = {"id": "U1"}
+            cloud1.list_tasks.return_value = [
+                {
+                    "id": "wt_m",
+                    "deptId": "code_general",
+                    "agentType": "manual",
+                    "status": "running",
+                    "executionState": "queued",
+                    "repoPath": str(repo),
+                    "assigneeId": "U1",
+                },
+                {
+                    "id": "wt_leg",
+                    "deptId": "code_general",
+                    "status": "running",
+                    "executionState": "queued",
+                    "repoPath": str(repo),
+                    "assigneeId": "U1",
+                },
+                {
+                    "id": "wt_leg_none",
+                    "deptId": "code_general",
+                    "agentType": None,
+                    "status": "running",
+                    "executionState": "queued",
+                    "repoPath": str(repo),
+                    "assigneeId": "U1",
+                },
+            ]
+            runtime1.cloud = cloud1
+            runtime1.proc.is_running = MagicMock(return_value=False)  # type: ignore[method-assign]
+            runtime1.start_engine = MagicMock()  # type: ignore[method-assign]
+            runtime1.stop_event.wait = MagicMock(side_effect=lambda *_a, **_kw: runtime1.stop_event.set())  # type: ignore[method-assign]
+            runtime1.worker_loop()
+            runtime1.start_engine.assert_not_called()
+
+            # Case 2: Queued openhands_coder task with repoPath in product_writing -> start_engine IS called
+            runtime2 = KernelRuntime(cfg, "ctrl-secret")
+            cloud2 = MagicMock()
+            cloud2.get_me.return_value = {"id": "U1"}
+            cloud2.list_tasks.return_value = [
+                {
+                    "id": "wt_oh_pw",
+                    "deptId": "product_writing",
+                    "agentType": "openhands_coder",
+                    "status": "running",
+                    "executionState": "queued",
+                    "repoPath": str(repo),
+                    "assigneeId": "U1",
+                }
+            ]
+            runtime2.cloud = cloud2
+            runtime2.proc.is_running = MagicMock(return_value=False)  # type: ignore[method-assign]
+            runtime2.start_engine = MagicMock()  # type: ignore[method-assign]
+            runtime2.stop_event.wait = MagicMock(side_effect=lambda *_a, **_kw: runtime2.stop_event.set())  # type: ignore[method-assign]
+            runtime2.worker_loop()
+            runtime2.start_engine.assert_called_once()
 
 
 if __name__ == "__main__":

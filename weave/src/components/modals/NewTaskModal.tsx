@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { useI18n } from "../../services/i18n";
+import { localizeDeptName, useI18n } from "../../services/i18n";
 import type {
+  AgentType,
   CreateTaskInput,
   Department,
   Member,
@@ -18,12 +19,6 @@ interface NewTaskModalProps {
   onSubmit: (input: CreateTaskInput) => Promise<void>;
 }
 
-const CODING_DEPT_IDS = new Set([
-  "cross_domain",
-  "code_general",
-  "robotics_and_glasses",
-]);
-
 function isAbsoluteRepoPath(val: string): boolean {
   return /^([a-zA-Z]:[\\/]|\\\\|\/)/.test(val);
 }
@@ -37,7 +32,8 @@ export function NewTaskModal({
   onSubmit,
 }: NewTaskModalProps) {
   const [title, setTitle] = useState("");
-  const [deptId, setDeptId] = useState("cross_domain");
+  const [deptId, setDeptId] = useState(() => departments[0]?.id ?? "cross_domain");
+  const [agentType, setAgentType] = useState<AgentType>("manual");
   const [gatePolicy, setGatePolicy] = useState<"strict" | "final_only">("strict");
   const [visibility, setVisibility] = useState<TaskVisibility>("dept");
   const [assigneeId, setAssigneeId] = useState(defaultAssigneeId);
@@ -46,7 +42,7 @@ export function NewTaskModal({
   const [repoPath, setRepoPath] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { t } = useI18n();
+  const { isEn, t } = useI18n();
 
   useEffect(() => {
     if (open) {
@@ -60,13 +56,10 @@ export function NewTaskModal({
     }
   }, [open, defaultAssigneeId, members, departments, deptId]);
 
-  const selectedDept = departments.find((d) => d.id === deptId);
-  const isCodingDept =
-    selectedDept?.isCoding !== undefined
-      ? Boolean(selectedDept.isCoding)
-      : CODING_DEPT_IDS.has(deptId);
+  const isOpenHandsAgent = agentType === "openhands_coder";
   const trimmedRepo = repoPath.trim();
-  const repoLooksRelative = isCodingDept && trimmedRepo.length > 0 && !isAbsoluteRepoPath(trimmedRepo);
+  const repoLooksRelative =
+    isOpenHandsAgent && trimmedRepo.length > 0 && !isAbsoluteRepoPath(trimmedRepo);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,17 +79,19 @@ export function NewTaskModal({
       await onSubmit({
         title: title.trim(),
         deptId,
+        agentType,
         gatePolicy,
         visibility,
         assigneeId,
         approverId: approverId || assigneeId,
-        repoPath: repoPath.trim() || undefined,
+        repoPath: isOpenHandsAgent ? trimmedRepo || undefined : undefined,
         description: description.trim(),
       });
       setTitle("");
       setDescription("");
       setRepoPath("");
-      setDeptId("cross_domain");
+      setDeptId(departments[0]?.id ?? "cross_domain");
+      setAgentType("manual");
       setGatePolicy("strict");
       setVisibility("dept");
       onClose();
@@ -154,7 +149,7 @@ export function NewTaskModal({
               htmlFor="nt-dept"
               className="block text-[12px] font-medium text-[#3F3F3C] mb-1"
             >
-              {t("目标部门 / 流水线", "Department")}
+              {t("所属部门 / 团队", "Department / Team")}
             </label>
             <select
               id="nt-dept"
@@ -164,11 +159,35 @@ export function NewTaskModal({
             >
               {departments.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name} ({d.engine})
+                  {localizeDeptName(d.id, d.name, isEn)}
                 </option>
               ))}
             </select>
           </div>
+          <div>
+            <label
+              htmlFor="nt-agent"
+              className="block text-[12px] font-medium text-[#3F3F3C] mb-1"
+            >
+              {t("选择 Agent / 执行引擎", "Agent / Execution Engine")}
+            </label>
+            <select
+              id="nt-agent"
+              value={agentType}
+              onChange={(e) => setAgentType(e.target.value as AgentType)}
+              className="w-full rounded-lg border border-[#E2E2DF] bg-white px-3 py-2 text-[13px] focus:outline-none focus:border-[#141413]"
+            >
+              <option value="manual">
+                {t("仅人工协作（不调自动 Agent）", "Manual collaboration (no automated agent)")}
+              </option>
+              <option value="openhands_coder">
+                {t("OpenHands 编码 Agent", "OpenHands Coding Agent")}
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label
               htmlFor="nt-assignee"
@@ -196,9 +215,6 @@ export function NewTaskModal({
               )}
             </select>
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label
               htmlFor="nt-approver"
@@ -219,6 +235,9 @@ export function NewTaskModal({
               ))}
             </select>
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label
               htmlFor="nt-vis"
@@ -258,7 +277,7 @@ export function NewTaskModal({
           </div>
         </div>
 
-        {isCodingDept && (
+        {isOpenHandsAgent && (
           <div>
             <label
               htmlFor="nt-repo"

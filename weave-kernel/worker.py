@@ -28,20 +28,23 @@ from event_translator import (
 )
 from weave_client import WeaveCloudClient
 
-CODING_DEPTS = frozenset({"cross_domain", "code_general", "robotics_and_glasses"})
 logger = logging.getLogger("weave_kernel.worker")
 
 
 def is_coding_task_owned_by(task: dict[str, Any], user_id: str | None) -> bool:
-    if task.get("deptId") not in CODING_DEPTS:
+    if not isinstance(task, dict):
+        return False
+    agent_type = str(task.get("agentType") or "manual").strip()
+    if agent_type != "openhands_coder":
         return False
     if not (task.get("repoPath") or "").strip():
         return False
-    if not user_id:
+    uid = str(user_id or "").strip()
+    if not uid:
         return False
     assignee = str(task.get("assigneeId") or "").strip()
     creator = str(task.get("creatorId") or "").strip()
-    return (assignee == user_id) or (not assignee and creator == user_id)
+    return (assignee == uid) or (not assignee and creator == uid)
 
 
 def build_task_prompt(task: dict[str, Any]) -> str:
@@ -146,6 +149,8 @@ class KernelWorker:
                 raise
 
     def dispatch_one(self, task: dict[str, Any]) -> bool:
+        if not isinstance(task, dict) or str(task.get("agentType") or "manual").strip() != "openhands_coder":
+            return False
         task_id = str(task["id"])
         repo_path = (task.get("repoPath") or "").strip()
         if not repo_path or not Path(repo_path).is_dir():
@@ -265,6 +270,8 @@ class KernelWorker:
         return True
 
     def adopt_task(self, task: dict[str, Any]) -> bool:
+        if not isinstance(task, dict) or str(task.get("agentType") or "manual").strip() != "openhands_coder":
+            return False
         task_id = str(task.get("id") or "").strip()
         conv_id = str(task.get("ohConversationId") or "").strip()
         repo_path = str(task.get("repoPath") or "").strip()
@@ -698,7 +705,7 @@ class KernelWorker:
                             "traces": [],
                         },
                     )
-            elif exec_state in ("running", "paused") and t.get("ohConversationId"):
+            elif exec_state in ("running", "paused") and str(t.get("ohConversationId") or "").strip():
                 self.adopt_task(t)
 
         self.poll_active(cloud_tasks_by_id=tasks_by_id)
