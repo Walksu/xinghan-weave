@@ -21,6 +21,20 @@ async function loadTsModule(relPath) {
   return import(dataUrl);
 }
 
+async function loadCombinedTsModules(relPaths) {
+  const contents = relPaths.map((p) => `export * from "./${p.replace(/\\/g, "/")}";`).join("\n");
+  const result = await build({
+    stdin: { contents, resolveDir: rootDir, loader: "ts" },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    write: false,
+  });
+  const code = result.outputFiles[0].text;
+  const dataUrl = `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+  return import(dataUrl);
+}
+
 // Lightweight localStorage mock for Node environment
 function installWindowMock() {
   const store = new Map();
@@ -580,4 +594,350 @@ test("Sidebar, PluginModal, and NewTaskModal enforce department vs agent decoupl
   assert.ok(newTaskModalSrc.includes("manual"));
   assert.equal(newTaskModalSrc.includes("isCoding"), false);
   assert.equal(/native_sdk|hybrid_runner|custom_agent/.test(newTaskModalSrc), false);
+});
+
+function makeSseResponse(chunks, status = 200) {
+  const encoder = new TextEncoder();
+  let idx = 0;
+  const stream = new ReadableStream({
+    pull(controller) {
+      if (idx < chunks.length) {
+        const chunk = chunks[idx++];
+        controller.enqueue(typeof chunk === "string" ? encoder.encode(chunk) : chunk);
+      } else {
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, {
+    status,
+    headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+  });
+}
+
+test("startWeaveSseStream parses multi-line data, cross-chunk CRLF, ignores comments, reconnects with Last-Event-ID, and stops cleanly", async () => {
+  const { saveTokens, getSavedToken, startWeaveSseStream } = await loadCombinedTsModules([
+    "src/services/wanhuanAuth.ts",
+    "src/services/weaveSse.ts",
+  ]);
+  saveTokens("tok_sse_1", "ref_sse_1");
+
+  const events = [];
+  let reconnectCalls = 0;
+  let authExpiredCalls = 0;
+  const seenRequests = [];
+  let attempt = 0;
+
+  let handle = null;
+  globalThis.fetch = async (url, init = {}) => {
+    attempt += 1;
+    const headers = new Headers(init.headers);
+    seenRequests.push({
+      url: String(url),
+      auth: headers.get("Authorization"),
+      lastEventId: headers.get("Last-Event-ID"),
+    });
+
+    if (attempt === 1) {
+      // Split \r\n across chunk boundary and include multi-line data:, comments, and malformed JSON
+      return makeSseResponse([
+        "retry: 3000\r\n\r\n: connected\r\n\r\n: ping\r",
+        '\nid: 100-1\r\nevent: task\r\ndata: {"type":"task","action":"created",\r\ndata: "entityId":"wt_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:00Z"}\r\n\r\n',
+        "event: task\ndata: {not-valid-json\n\n",
+      ]);
+    }
+
+    // Attempt 2: deliver dept_plugin event and keep stream open until aborted
+    const encoder = new TextEncoder();
+    const openStream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'id: 100-2\nevent: dept_plugin\ndata: {"type":"dept_plugin","action":"updated","entityId":"code_general","taskId":null,"deptId":"code_general","ts":"2026-12-23T05:00:01Z"}\n\n',
+          ),
+        );
+        init.signal?.addEventListener(
+          "abort",
+          () => {
+            try {
+              controller.close();
+            } catch {
+              // ignore already closed
+            }
+          },
+          { once: true },
+        );
+      },
+    });
+    return new Response(openStream, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  };
+
+  const abortCtrl = new AbortController();
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Timed out waiting for SSE events")), 2000);
+    handle = startWeaveSseStream({
+      baseUrl: "https://122.51.249.16/",
+      getToken: () => getSavedToken(),
+      backoffMs: [10, 20],
+      signal: abortCtrl.signal,
+      onReconnect: () => {
+        reconnectCalls += 1;
+      },
+      onAuthExpired: () => {
+        authExpiredCalls += 1;
+      },
+      onEvent: (evt) => {
+        events.push(evt);
+        if (events.length === 2) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      },
+    });
+  });
+
+  abortCtrl.abort();
+  handle.stop();
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(authExpiredCalls, 0);
+  assert.equal(reconnectCalls, 2);
+  assert.equal(seenRequests[0].url, "https://122.51.249.16/api/weave/events/stream");
+  assert.equal(seenRequests[0].auth, "Bearer tok_sse_1");
+  assert.equal(seenRequests[0].lastEventId, null);
+  assert.equal(seenRequests[1].lastEventId, "100-1");
+  assert.equal(events[0].type, "task");
+  assert.equal(events[0].entityId, "wt_1");
+  assert.equal(events[0].id, "100-1");
+  assert.equal(events[1].type, "dept_plugin");
+  assert.equal(events[1].taskId, null);
+});
+
+test("startWeaveSseStream shares single-flight refresh on 401, treats transient refresh null as backoff, and stops on 403", async () => {
+  const auth = await loadCombinedTsModules([
+    "src/services/wanhuanAuth.ts",
+    "src/services/weaveSse.ts",
+  ]);
+  const { startWeaveSseStream } = auth;
+
+  // 1. Concurrent SSE 401 + authorizedJsonFetch 401 share 1 refresh request
+  auth.saveTokens("expired_sse", "valid_ref");
+  let refreshCount = 0;
+  const sseTokensSeen = [];
+  let handle = null;
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const bearer = new Headers(init.headers).get("Authorization");
+    if (u.endsWith("/api/weave/oauth/refresh")) {
+      refreshCount += 1;
+      await new Promise((r) => setTimeout(r, 25));
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            access_token: "fresh_sse_tok",
+            refresh_token: "fresh_sse_ref",
+            user: {
+              id: "U1",
+              user_pk: 1,
+              email: "a@test.com",
+              name: "Alice",
+              short_name: "A",
+              employee_no: null,
+              department: "集团总部",
+              position_title: "内部成员",
+              avatar_url: null,
+              is_verified: true,
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (u.endsWith("/api/weave/events/stream")) {
+      sseTokensSeen.push(bearer);
+      if (bearer === "Bearer expired_sse") {
+        return new Response("", { status: 401 });
+      }
+      return makeSseResponse([
+        'event: approval\ndata: {"type":"approval","action":"decided","entityId":"wa_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:01:00Z"}\n\n',
+      ]);
+    }
+    if (bearer === "Bearer expired_sse") {
+      return new Response("", { status: 401 });
+    }
+    return new Response(JSON.stringify({ success: true, data: { ok: true } }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  const sseGotEvent = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Timed out waiting for post-refresh SSE event")), 2000);
+    handle = startWeaveSseStream({
+      baseUrl: "https://122.51.249.16",
+      getToken: () => auth.getSavedToken(),
+      backoffMs: [10, 20],
+      onEvent: (evt) => {
+        clearTimeout(timeout);
+        handle.stop();
+        resolve(evt);
+      },
+    });
+  });
+
+  const [httpRes, sseEvt] = await Promise.all([
+    auth.authorizedJsonFetch("https://122.51.249.16", "/api/weave/tasks"),
+    sseGotEvent,
+  ]);
+  assert.equal(refreshCount, 1, "SSE and HTTP 401s must share a single refresh");
+  assert.deepEqual(httpRes, { ok: true });
+  assert.equal(sseEvt.type, "approval");
+  assert.deepEqual(sseTokensSeen, ["Bearer expired_sse", "Bearer fresh_sse_tok"]);
+
+  // 2. Transient refresh failure (500) while refresh token still exists -> backs off, does NOT expire session
+  auth.saveTokens("expired_transient", "keep_ref_token");
+  let transientAttempts = 0;
+  let transientExpired = 0;
+  let transientRecovered = false;
+  let handle2 = null;
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const bearer = new Headers(init.headers).get("Authorization");
+    if (u.endsWith("/api/weave/oauth/refresh")) {
+      transientAttempts += 1;
+      if (transientAttempts === 1) {
+        return new Response("upstream 502", { status: 502 });
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            access_token: "recovered_tok",
+            refresh_token: "recovered_ref",
+            user: {
+              id: "U1",
+              user_pk: 1,
+              email: "a@test.com",
+              name: "Alice",
+              short_name: "A",
+              employee_no: null,
+              department: "集团总部",
+              position_title: "内部成员",
+              avatar_url: null,
+              is_verified: true,
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (bearer === "Bearer recovered_tok") {
+      transientRecovered = true;
+      return makeSseResponse([
+        'event: feedback\ndata: {"type":"feedback","action":"added","entityId":"wt_2","taskId":"wt_2","deptId":"code_general","ts":"2026-12-23T05:02:00Z"}\n\n',
+      ]);
+    }
+    return new Response("", { status: 401 });
+  };
+
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Timed out waiting for transient backoff recovery")), 2000);
+    handle2 = startWeaveSseStream({
+      baseUrl: "https://122.51.249.16",
+      getToken: () => auth.getSavedToken(),
+      backoffMs: [15, 25],
+      onAuthExpired: () => {
+        transientExpired += 1;
+      },
+      onEvent: () => {
+        clearTimeout(timeout);
+        handle2.stop();
+        resolve();
+      },
+    });
+  });
+
+  assert.equal(transientExpired, 0);
+  assert.equal(transientRecovered, true);
+  assert.equal(transientAttempts, 2);
+
+  // 3. HTTP 403 -> fatal onAuthExpired() and clears tokens
+  auth.saveTokens("inactive_tok", "inactive_ref");
+  let expiredOn403 = 0;
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "USER_INACTIVE" }), { status: 403 });
+
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Timed out waiting for 403 onAuthExpired")), 2000);
+    startWeaveSseStream({
+      baseUrl: "https://122.51.249.16",
+      getToken: () => auth.getSavedToken(),
+      backoffMs: [10],
+      onAuthExpired: () => {
+        expiredOn403 += 1;
+        clearTimeout(timeout);
+        resolve();
+      },
+      onEvent: () => {},
+    });
+  });
+
+  assert.equal(expiredOn403, 1);
+  assert.equal(auth.getSavedToken(), null);
+  assert.equal(auth.getSavedRefreshToken(), null);
+});
+
+test("wakeKernel sends POST /wake with X-Weave-Kernel-Token and useWeaveStore replaces 20s polling with SSE + coalesced sync", async () => {
+  const { wakeKernel } = await loadTsModule("src/services/kernelClient.ts");
+  const wakeCalls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    wakeCalls.push({
+      url: String(url),
+      method: init.method,
+      token: new Headers(init.headers).get("X-Weave-Kernel-Token"),
+    });
+    return new Response(
+      JSON.stringify({ success: true, data: { kernelOnline: true, activeTaskIds: [] } }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  const skipped = await wakeKernel({ running: false, url: null, token: "wk", error: null });
+  assert.equal(skipped, null);
+  assert.equal(wakeCalls.length, 0);
+
+  const st = await wakeKernel({
+    running: true,
+    url: "http://127.0.0.1:18790",
+    token: "wk_wake_tok",
+    error: null,
+  });
+  assert.equal(st.kernelOnline, true);
+  assert.equal(wakeCalls.length, 1);
+  assert.equal(wakeCalls[0].url, "http://127.0.0.1:18790/wake");
+  assert.equal(wakeCalls[0].method, "POST");
+  assert.equal(wakeCalls[0].token, "wk_wake_tok");
+
+  // Verify useWeaveStore.ts has no 20s setInterval polling, routes SSE events, coalesces syncs, and guards stale writes
+  const storeSrc = fs.readFileSync(
+    path.join(rootDir, "src/hooks/useWeaveStore.ts"),
+    "utf8",
+  );
+  assert.equal(/setInterval\([^;]*20[_,]?000/.test(storeSrc), false);
+  assert.ok(storeSrc.includes("startWeaveSseStream"));
+  assert.ok(storeSrc.includes('evt.type === "dept_plugin"'));
+  assert.ok(storeSrc.includes("refreshDeptPlugins(baseUrl)"));
+  for (const t of ["task", "approval", "phase", "feedback", "deletion"]) {
+    assert.ok(storeSrc.includes(`evt.type === "${t}"`));
+  }
+  assert.ok(storeSrc.includes("syncWorkspaceData(baseUrl, { silent: true })"));
+  assert.ok(storeSrc.includes("syncInFlightRef"));
+  assert.ok(storeSrc.includes("syncPendingRef"));
+  assert.ok(storeSrc.includes("syncGenerationRef"));
+  assert.ok(storeSrc.includes("wakeKernel(conn)"));
 });

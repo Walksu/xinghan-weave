@@ -334,7 +334,7 @@ export async function cancelBrowserOAuthLogin(): Promise<void> {
 
 let inFlightRefresh: Promise<string | null> | null = null;
 
-async function ensureRenewedAccessToken(baseUrl: string): Promise<string | null> {
+export async function ensureRenewedAccessToken(baseUrl: string): Promise<string | null> {
   const refresh = getSavedRefreshToken();
   if (!refresh) return null;
   if (!inFlightRefresh) {

@@ -35,6 +35,7 @@ class KernelConfig:
     llm_base_url: str | None
     llm_api_key: str | None
     poll_interval_sec: float = 3.0
+    idle_sync_interval_sec: float = 60.0
     stall_timeout_sec: float = 300.0
     agent_server_startup_timeout_sec: float = 90.0
     max_iterations: int = 120
@@ -94,6 +95,7 @@ def load_kernel_config() -> KernelConfig:
         llm_base_url=os.getenv("WEAVE_LLM_BASE_URL") or None,
         llm_api_key=os.getenv("WEAVE_LLM_API_KEY") or os.getenv("OPENAI_API_KEY") or None,
         poll_interval_sec=float(os.getenv("WEAVE_POLL_INTERVAL_SEC", "3.0")),
+        idle_sync_interval_sec=float(os.getenv("WEAVE_IDLE_SYNC_INTERVAL_SEC", "60.0")),
         stall_timeout_sec=float(os.getenv("WEAVE_STALL_TIMEOUT_SEC", "300.0")),
         agent_server_startup_timeout_sec=float(os.getenv("WEAVE_OH_STARTUP_TIMEOUT_SEC", "90.0")),
         max_iterations=int(os.getenv("WEAVE_OH_MAX_ITERATIONS", "120")),

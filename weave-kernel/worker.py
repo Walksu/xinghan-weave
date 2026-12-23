@@ -668,7 +668,7 @@ class KernelWorker:
                     },
                 )
 
-    def tick(self) -> None:
+    def sync_cloud_tasks(self) -> None:
         me_id = self._get_me_id()
         tasks = self.cloud.list_tasks()
         tasks_by_id: dict[str, dict[str, Any]] = {}
@@ -709,3 +709,6 @@ class KernelWorker:
                 self.adopt_task(t)
 
         self.poll_active(cloud_tasks_by_id=tasks_by_id)
+
+    def tick(self) -> None:
+        self.sync_cloud_tasks()

@@ -23,7 +23,7 @@ from typing import Any
 from adapters.openhands import OpenHandsAdapter
 from config import KernelConfig, load_kernel_config
 from process_manager import AgentServerProcess
-from weave_client import WeaveCloudClient
+from weave_client import WeaveCloudClient, WeaveSseClient
 from worker import KernelWorker, is_coding_task_owned_by
 
 logger = logging.getLogger("weave_kernel.server")
@@ -43,11 +43,34 @@ class KernelRuntime:
         self.engine_starting = False
         self.last_error: str | None = None
         self.stop_event = threading.Event()
+        self._wake_event = threading.Event()
 
         init_access = os.getenv("WEAVE_ACCESS_TOKEN", "").strip()
         init_refresh = os.getenv("WEAVE_REFRESH_TOKEN", "").strip() or None
         if init_access:
             self.cloud = WeaveCloudClient(cfg.weave_api_base, init_access, init_refresh)
+
+        self.sse_client = WeaveSseClient(
+            get_cloud=self._get_cloud_for_sse,
+            on_event=self._on_sse_event,
+            on_connected=self._on_sse_connected,
+            stop_event=self.stop_event,
+        )
+
+    def _get_cloud_for_sse(self) -> WeaveCloudClient | None:
+        with self.lock:
+            return self.cloud
+
+    def _on_sse_connected(self) -> None:
+        self.wake("sse_connected")
+
+    def _on_sse_event(self, payload: dict[str, Any]) -> None:
+        ev_type = str(payload.get("type") or "unknown")
+        self.wake(f"sse:{ev_type}")
+
+    def wake(self, reason: str = "manual") -> None:
+        logger.debug("Kernel wake requested (%s)", reason)
+        self._wake_event.set()
 
     def status(self) -> dict[str, Any]:
         with self.lock:
@@ -80,10 +103,18 @@ class KernelRuntime:
 
     def configure(self, data: dict[str, Any]) -> dict[str, Any]:
         old_worker_to_shutdown: KernelWorker | None = None
+        url_changed = False
+        auth_changed = False
+        got_access_token = False
+
         with self.lock:
+            old_base = self.cfg.weave_api_base
             updates: dict[str, Any] = {}
             if data.get("weaveApiBase"):
-                updates["weave_api_base"] = str(data["weaveApiBase"]).rstrip("/")
+                new_base = str(data["weaveApiBase"]).rstrip("/")
+                updates["weave_api_base"] = new_base
+                if new_base != old_base:
+                    url_changed = True
             if data.get("llmModel"):
                 updates["llm_model"] = str(data["llmModel"]).strip()
             if "llmBaseUrl" in data:
@@ -110,6 +141,8 @@ class KernelRuntime:
             refresh = str(data.get("refreshToken") or "").strip() or None
             if access:
                 self.cloud = WeaveCloudClient(self.cfg.weave_api_base, access, refresh)
+                auth_changed = True
+                got_access_token = True
                 if self.worker:
                     self.worker.set_cloud(self.cloud)
                 elif self.adapter and self.proc.is_running():
@@ -118,6 +151,10 @@ class KernelRuntime:
                 self.cloud = None
                 old_worker_to_shutdown = self.worker
                 self.worker = None
+                auth_changed = True
+            elif url_changed and self.cloud is not None:
+                with self.cloud._lock:
+                    self.cloud.base_url = self.cfg.weave_api_base
 
             self.last_error = None
 
@@ -126,6 +163,11 @@ class KernelRuntime:
                 old_worker_to_shutdown.shutdown()
             except Exception as e:
                 logger.warning("Failed shutting down worker on clearAuth: %s", e)
+
+        if auth_changed or url_changed:
+            self.sse_client.reconnect()
+        if got_access_token:
+            self.wake("configure")
 
         return self.status()
 
@@ -222,7 +264,15 @@ class KernelRuntime:
         return worker.send_followup(task_id, text)
 
     def worker_loop(self) -> None:
+        pending_cloud_sync = True
+        last_cloud_sync_at = 0.0
+
         while not self.stop_event.is_set():
+            run_cloud_sync = pending_cloud_sync or self._wake_event.is_set()
+            if run_cloud_sync:
+                self._wake_event.clear()
+                pending_cloud_sync = False
+
             try:
                 with self.lock:
                     cloud = self.cloud
@@ -230,41 +280,67 @@ class KernelRuntime:
                     running = self.proc.is_running()
                     starting = self.engine_starting
 
-                # Lazy-start Agent Server only when an owned coding task is queued or in-flight
-                if cloud and not running and not starting:
-                    me = cloud.get_me()
-                    me_id = str(me.get("id") or "").strip() if isinstance(me, dict) else ""
-                    if me_id:
-                        tasks = cloud.list_tasks()
-                        has_actionable = any(
-                            is_coding_task_owned_by(t, me_id)
-                            and (
-                                (t.get("status") == "running" and t.get("executionState") == "queued")
-                                or (
-                                    t.get("executionState") in ("running", "paused")
-                                    and str(t.get("ohConversationId") or "").strip()
+                if run_cloud_sync:
+                    # Lazy-start Agent Server only when an owned coding task is queued or in-flight
+                    if cloud and not running and not starting:
+                        me = cloud.get_me()
+                        me_id = str(me.get("id") or "").strip() if isinstance(me, dict) else ""
+                        if me_id:
+                            tasks = cloud.list_tasks()
+                            has_actionable = any(
+                                is_coding_task_owned_by(t, me_id)
+                                and (
+                                    (t.get("status") == "running" and t.get("executionState") == "queued")
+                                    or (
+                                        t.get("executionState") in ("running", "paused")
+                                        and str(t.get("ohConversationId") or "").strip()
+                                    )
                                 )
+                                for t in tasks
+                                if isinstance(t, dict)
                             )
-                            for t in tasks
-                            if isinstance(t, dict)
-                        )
-                        if has_actionable:
-                            logger.info("Detected actionable coding task for user %s; lazy-starting openhands-agent-server...", me_id)
-                            self.start_engine()
-                            with self.lock:
-                                worker = self.worker
+                            if has_actionable:
+                                logger.info("Detected actionable coding task for user %s; lazy-starting openhands-agent-server...", me_id)
+                                self.start_engine()
+                                with self.lock:
+                                    worker = self.worker
 
-                if worker and self.proc.is_running():
-                    worker.tick()
+                    if worker and self.proc.is_running():
+                        worker.sync_cloud_tasks()
+                    last_cloud_sync_at = time.monotonic()
+                elif worker and self.proc.is_running() and worker.active_task_ids():
+                    worker.poll_active()
             except Exception as e:
                 logger.warning("Kernel loop tick error: %s", e)
                 with self.lock:
                     self.last_error = str(e)[:400]
+                if run_cloud_sync:
+                    last_cloud_sync_at = time.monotonic()
 
-            self.stop_event.wait(self.cfg.poll_interval_sec)
+            if self.stop_event.wait(0) or self.stop_event.is_set():
+                break
+
+            with self.lock:
+                active_worker = self.worker
+                engine_up = self.proc.is_running()
+            has_active = bool(active_worker and engine_up and active_worker.active_task_ids())
+            wait_timeout = self.cfg.poll_interval_sec if has_active else self.cfg.idle_sync_interval_sec
+
+            woken = self._wake_event.wait(wait_timeout)
+            if self.stop_event.is_set():
+                break
+            if woken:
+                pending_cloud_sync = True
+            elif not has_active:
+                pending_cloud_sync = True
+            elif (time.monotonic() - last_cloud_sync_at) >= self.cfg.idle_sync_interval_sec:
+                pending_cloud_sync = True
 
     def shutdown(self) -> None:
         self.stop_event.set()
+        self._wake_event.set()
+        self.sse_client.stop()
+        self.sse_client.join(timeout=1.5)
         self.stop_engine()
 
 
@@ -328,6 +404,11 @@ def make_handler(runtime: KernelRuntime):
                 self._send_json(200, {"success": True, "data": status})
                 return
 
+            if path == "/wake":
+                runtime.wake("local_api")
+                self._send_json(200, {"success": True, "data": runtime.status()})
+                return
+
             if path == "/start-engine":
                 threading.Thread(target=runtime.start_engine, daemon=True).start()
                 time.sleep(0.05)
@@ -359,6 +440,7 @@ def make_handler(runtime: KernelRuntime):
                     self._send_json(400, {"success": False, "message": "Missing task_id or message"})
                     return
                 ok = runtime.task_followup(task_id, message)
+                runtime.wake("followup")
                 self._send_json(200 if ok else 404, {"success": ok, "data": runtime.status()})
                 return
 
@@ -392,11 +474,14 @@ def run_control_server() -> int:
 
     def _handle_sig(_sig, _frame):
         runtime.stop_event.set()
+        runtime.wake("signal")
+        runtime.sse_client.stop()
         threading.Thread(target=httpd.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGINT, _handle_sig)
     signal.signal(signal.SIGTERM, _handle_sig)
 
+    runtime.sse_client.start()
     worker_thread = threading.Thread(target=runtime.worker_loop, daemon=True)
     worker_thread.start()
     logger.info("WEAVE Kernel control server listening on http://127.0.0.1:%d", port)

@@ -13,7 +13,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -35,7 +35,7 @@ from process_manager import (
     resolve_uvx,
 )
 from server import KernelRuntime, make_handler
-from weave_client import WeaveCloudClient
+from weave_client import WeaveCloudClient, WeaveSseClient
 from worker import KernelWorker, is_coding_task_owned_by
 
 
@@ -905,6 +905,365 @@ class KernelTestCase(unittest.TestCase):
             runtime2.stop_event.wait = MagicMock(side_effect=lambda *_a, **_kw: runtime2.stop_event.set())  # type: ignore[method-assign]
             runtime2.worker_loop()
             runtime2.start_engine.assert_called_once()
+
+    def test_weave_sse_client_auth_refresh_filtering_reconnect_and_clean_stop(self):
+        server_stop = threading.Event()
+        reconnect_seen = threading.Event()
+        stream_attempts = 0
+        auth_headers: list[str] = []
+        refresh_calls = 0
+
+        class MockSseHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                return
+
+            def do_POST(self):  # noqa: N802
+                nonlocal refresh_calls
+                if self.path == "/api/weave/oauth/refresh":
+                    refresh_calls += 1
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(
+                        json.dumps({
+                            "success": True,
+                            "data": {"access_token": "tok-fresh", "refresh_token": "ref-2"},
+                        }).encode("utf-8")
+                    )
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_GET(self):  # noqa: N802
+                nonlocal stream_attempts
+                if self.path != "/api/weave/events/stream":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                stream_attempts += 1
+                auth = self.headers.get("Authorization", "")
+                auth_headers.append(auth)
+                if auth == "Bearer tok-expired":
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.end_headers()
+                if stream_attempts == 2:
+                    frames = (
+                        "retry: 3000\n\n"
+                        ": connected\n\n"
+                        ": ping\n\n"
+                        'event: phase\ndata: {"type":"phase","action":"upserted","entityId":"wt_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:00Z"}\n\n'
+                        'event: dept_plugin\ndata: {"type":"dept_plugin","action":"updated","entityId":"code_general","taskId":null,"deptId":"code_general","ts":"2026-12-23T05:00:01Z"}\n\n'
+                        'event: task\ndata: {"type":"task","action":"created","entityId":"wt_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:02Z"}\n\n'
+                        'event: approval\ndata: {"type":"approval","action":"created","entityId":"wa_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:03Z"}\n\n'
+                        'event: feedback\ndata: {"type":"feedback","action":"added","entityId":"wt_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:04Z"}\n\n'
+                        'event: deletion\ndata: {"type":"deletion","action":"deleted","entityId":"wt_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:05Z"}\n\n'
+                    )
+                    self.wfile.write(frames.encode("utf-8"))
+                    self.wfile.flush()
+                    # Drop connection after delivering batch to trigger reconnect
+                    return
+
+                # Attempt 3: stay open until client closes or server_stop fires
+                try:
+                    self.wfile.write(b": connected\n\n")
+                    self.wfile.flush()
+                    reconnect_seen.set()
+                    server_stop.wait(timeout=5.0)
+                except OSError:
+                    pass
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), MockSseHandler)
+        port = httpd.server_address[1]
+        srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        srv_thread.start()
+
+        events_seen: list[dict] = []
+        connect_count = 0
+        second_connect = threading.Event()
+        stop_ev = threading.Event()
+        cloud = WeaveCloudClient(f"http://127.0.0.1:{port}", "tok-expired", "ref-1")
+
+        # Point _raw at real HTTP refresh endpoint by overriding base_url only (already real http://127.0.0.1:port)
+        sse = WeaveSseClient(
+            get_cloud=lambda: cloud,
+            on_event=lambda ev: events_seen.append(ev),
+            on_connected=lambda: None,
+            stop_event=stop_ev,
+            socket_timeout=30.0,
+        )
+
+        def on_conn():
+            nonlocal connect_count
+            connect_count += 1
+            if connect_count >= 2:
+                second_connect.set()
+
+        sse.on_connected = on_conn
+
+        try:
+            with patch.object(WeaveSseClient, "_BACKOFF_STEPS", (0.02, 0.04)):
+                t = sse.start()
+                self.assertIsNotNone(t)
+                self.assertTrue(reconnect_seen.wait(timeout=3.0), "SSE client should reconnect after drop")
+                self.assertTrue(second_connect.wait(timeout=3.0), "SSE client should invoke on_connected on reconnect")
+
+            self.assertEqual(refresh_calls, 1)
+            self.assertEqual(auth_headers[0], "Bearer tok-expired")
+            self.assertEqual(auth_headers[1], "Bearer tok-fresh")
+            self.assertEqual(auth_headers[2], "Bearer tok-fresh")
+            self.assertEqual(connect_count, 2)
+            self.assertEqual(sse.retry_ms, 3000)
+            self.assertEqual([e["type"] for e in events_seen], ["task", "approval", "feedback", "deletion"])
+
+            # stop() must immediately unblock the open blocking readline() without waiting 30s
+            t0 = time.monotonic()
+            sse.stop()
+            sse.join(timeout=1.5)
+            elapsed = time.monotonic() - t0
+            self.assertLess(elapsed, 1.5)
+            self.assertFalse(t.is_alive())
+        finally:
+            server_stop.set()
+            sse.stop()
+            httpd.shutdown()
+            httpd.server_close()
+
+        # Verify 403 / 401-without-refresh backs off without tight-looping
+        stop_ev_403 = threading.Event()
+        wait_delays: list[float] = []
+
+        class Mock403Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                return
+
+            def do_GET(self):  # noqa: N802
+                self.send_response(403)
+                self.end_headers()
+
+        httpd_403 = ThreadingHTTPServer(("127.0.0.1", 0), Mock403Handler)
+        p403 = httpd_403.server_address[1]
+        threading.Thread(target=httpd_403.serve_forever, daemon=True).start()
+        cloud_403 = WeaveCloudClient(f"http://127.0.0.1:{p403}", "tok-valid", None)
+        sse_403 = WeaveSseClient(
+            get_cloud=lambda: cloud_403,
+            on_event=lambda _e: None,
+            on_connected=lambda: None,
+            stop_event=stop_ev_403,
+        )
+
+        def fake_wait(delay: float) -> bool:
+            wait_delays.append(delay)
+            stop_ev_403.set()
+            return True
+
+        sse_403._wait_interruptible = fake_wait  # type: ignore[method-assign]
+        try:
+            t403 = sse_403.start()
+            sse_403.join(timeout=2.0)
+            self.assertEqual(wait_delays, [1.0])
+            self.assertFalse(t403.is_alive())
+        finally:
+            stop_ev_403.set()
+            httpd_403.shutdown()
+            httpd_403.server_close()
+
+    def test_kernel_runtime_wake_endpoints_idle_vs_active_loop_and_shutdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_cfg(tmp, poll_interval_sec=3.0, idle_sync_interval_sec=60.0)
+            runtime = KernelRuntime(cfg, "ctrl-secret")
+            mock_worker = MagicMock()
+            mock_worker.active_task_ids.return_value = []
+            mock_worker.send_followup.return_value = True
+            runtime.worker = mock_worker
+            runtime.sse_client.reconnect = MagicMock()  # type: ignore[method-assign]
+
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(runtime))
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                # 1. POST /wake requires X-Weave-Kernel-Token and sets _wake_event
+                with self.assertRaises(urllib.error.HTTPError) as unauth:
+                    urllib.request.urlopen(
+                        urllib.request.Request(f"http://127.0.0.1:{port}/wake", data=b"{}", method="POST")
+                    )
+                self.assertEqual(unauth.exception.code, 401)
+
+                runtime._wake_event.clear()
+                req_wake = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/wake",
+                    data=b"{}",
+                    headers={"X-Weave-Kernel-Token": "ctrl-secret"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_wake) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertTrue(json.loads(resp.read().decode("utf-8"))["success"])
+                self.assertTrue(runtime._wake_event.is_set())
+
+                # 2. POST /tasks/followup/<id> wakes runtime
+                runtime._wake_event.clear()
+                req_fu = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/tasks/followup/wt_1",
+                    data=json.dumps({"message": "check edge cases"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-Weave-Kernel-Token": "ctrl-secret"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_fu) as resp:
+                    self.assertEqual(resp.status, 200)
+                self.assertTrue(runtime._wake_event.is_set())
+
+                # 3. POST /configure reconnects SSE and wakes on accessToken
+                runtime._wake_event.clear()
+                req_cfg = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/configure",
+                    data=json.dumps({"accessToken": "tok-cfg", "refreshToken": "ref-cfg"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-Weave-Kernel-Token": "ctrl-secret"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_cfg) as resp:
+                    self.assertEqual(resp.status, 200)
+                runtime.sse_client.reconnect.assert_called()
+                self.assertTrue(runtime._wake_event.is_set())
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
+            # 4. Idle worker_loop waits on idle_sync_interval_sec (60s) instead of 3s
+            rt_idle = KernelRuntime(cfg, "ctrl-secret")
+            idle_cloud = MagicMock()
+            idle_cloud.get_me.return_value = {"id": "U1"}
+            idle_cloud.list_tasks.return_value = []
+            rt_idle.cloud = idle_cloud
+            rt_idle.proc.is_running = MagicMock(return_value=False)  # type: ignore[method-assign]
+            idle_waits: list[float] = []
+
+            def fake_idle_wait(timeout=None):
+                idle_waits.append(timeout)
+                rt_idle.stop_event.set()
+                return False
+
+            rt_idle._wake_event.wait = fake_idle_wait  # type: ignore[method-assign]
+            rt_idle.worker_loop()
+            self.assertEqual(idle_waits, [60.0])
+            self.assertEqual(idle_cloud.list_tasks.call_count, 1)
+
+            # 5. Active local task loop calls worker.poll_active() locally every poll_interval_sec (3s) WITHOUT cloud.list_tasks()
+            rt_active = KernelRuntime(cfg, "ctrl-secret")
+            act_cloud = MagicMock()
+            act_worker = MagicMock()
+            act_worker.active_task_ids.return_value = ["wt_active"]
+            rt_active.cloud = act_cloud
+            rt_active.worker = act_worker
+            rt_active.proc.is_running = MagicMock(return_value=True)  # type: ignore[method-assign]
+            active_waits: list[float] = []
+
+            def fake_active_wait(timeout=None):
+                active_waits.append(timeout)
+                if len(active_waits) >= 2:
+                    rt_active.stop_event.set()
+                return False
+
+            rt_active._wake_event.wait = fake_active_wait  # type: ignore[method-assign]
+            rt_active.worker_loop()
+            self.assertEqual(active_waits, [3.0, 3.0])
+            act_worker.sync_cloud_tasks.assert_called_once()
+            act_worker.poll_active.assert_called_once()
+            act_cloud.list_tasks.assert_not_called()
+
+            # 6. runtime.shutdown() cleanly closes an active SSE stream without hanging
+            sse_hold = threading.Event()
+
+            class HoldHandler(BaseHTTPRequestHandler):
+                def log_message(self, format: str, *args) -> None:  # noqa: A002
+                    return
+
+                def do_GET(self):  # noqa: N802
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    self.wfile.write(b": connected\n\n")
+                    self.wfile.flush()
+                    sse_hold.wait(timeout=5.0)
+
+            hold_srv = ThreadingHTTPServer(("127.0.0.1", 0), HoldHandler)
+            hold_port = hold_srv.server_address[1]
+            threading.Thread(target=hold_srv.serve_forever, daemon=True).start()
+            rt_shut = KernelRuntime(
+                _make_cfg(tmp, weave_api_base=f"http://127.0.0.1:{hold_port}"),
+                "ctrl-secret",
+            )
+            rt_shut.cloud = WeaveCloudClient(f"http://127.0.0.1:{hold_port}", "tok-hold")
+            connected_ev = threading.Event()
+            rt_shut.sse_client.on_connected = connected_ev.set  # type: ignore[method-assign]
+            try:
+                sse_thread = rt_shut.sse_client.start()
+                self.assertTrue(connected_ev.wait(timeout=2.0))
+                t0 = time.monotonic()
+                rt_shut.shutdown()
+                self.assertLess(time.monotonic() - t0, 1.5)
+                self.assertFalse(sse_thread.is_alive())
+            finally:
+                sse_hold.set()
+                rt_shut.shutdown()
+                hold_srv.shutdown()
+                hold_srv.server_close()
+
+    def test_sse_read_stream_nonblocking_preserves_ssl_record_on_want_read(self):
+        import socket
+        import ssl
+        from types import SimpleNamespace
+
+        sse_frame = (
+            b'event: task\ndata: {"type":"task","action":"created","entityId":"wt_ssl_race",'
+            b'"taskId":"wt_ssl_race","deptId":"code_general","ts":"2026-12-23T05:00:00Z"}\n\n'
+        )
+
+        class _SslLikeRawIO(io.RawIOBase):
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def readable(self) -> bool:
+                return True
+
+            def readinto(self, b) -> int:
+                self.calls += 1
+                if self.calls == 1:
+                    # Step 1 (fp.read1): socket has no TLS record ready yet
+                    raise ssl.SSLWantReadError("would block before record")
+                if self.calls == 2:
+                    # Record arrives (< 8192 bytes)
+                    b[: len(sse_frame)] = sse_frame
+                    return len(sse_frame)
+                if self.calls == 3:
+                    # BufferedReader.read(8192) loops for more bytes and hits SSLWantReadError
+                    raise ssl.SSLWantReadError("would block after partial record")
+                return 0
+
+        s1, s2 = socket.socketpair()
+        try:
+            # Ensure select([s2], ...) does not block after SSLWantReadError
+            s1.sendall(b"x")
+            fp = io.BufferedReader(_SslLikeRawIO(), buffer_size=8192)
+            resp = SimpleNamespace(fp=fp, chunked=False)
+            events_seen: list[dict] = []
+            sse = WeaveSseClient(
+                get_cloud=lambda: None,
+                on_event=events_seen.append,
+                on_connected=lambda: None,
+                stop_event=threading.Event(),
+                socket_timeout=2.0,
+            )
+            sse._read_stream_nonblocking(resp, s2)  # type: ignore[arg-type]
+            self.assertEqual([e.get("entityId") for e in events_seen], ["wt_ssl_race"])
+        finally:
+            s1.close()
+            s2.close()
 
 
 if __name__ == "__main__":

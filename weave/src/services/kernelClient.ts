@@ -151,6 +151,16 @@ export async function kernelTaskAction(
   );
 }
 
+export async function wakeKernel(
+  conn: KernelConnectionInfo,
+): Promise<KernelStatus | null> {
+  if (!conn.running || !conn.url) return null;
+  return kernelRequest<KernelStatus>(conn, "/wake", {
+    method: "POST",
+    timeoutMs: 3000,
+  });
+}
+
 export async function sendFollowup(
   conn: KernelConnectionInfo,
   taskId: string,
@@ -175,5 +185,6 @@ export const kernelClient = {
   startKernelEngine,
   stopKernelEngine,
   kernelTaskAction,
+  wakeKernel,
   sendFollowup,
 };

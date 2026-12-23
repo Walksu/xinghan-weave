@@ -10,6 +10,7 @@ import {
   sendFollowup,
   startKernelEngine,
   stopKernelEngine,
+  wakeKernel,
   type KernelConnectionInfo,
   type KernelStatus,
 } from "../services/kernelClient";
@@ -53,6 +54,7 @@ import {
   saveWorkspaceCache,
   type WorkspaceCacheSnapshot,
 } from "../services/weaveCache";
+import { startWeaveSseStream } from "../services/weaveSse";
 import type {
   ActiveView,
   ApprovalItem,
@@ -145,7 +147,17 @@ export function useWeaveStore() {
   const currentUserIdRef = useRef<string>("");
   const kernelConnRef = useRef<KernelConnectionInfo | null>(null);
   const isAuthenticatedRef = useRef<boolean>(false);
+  const authTokenRef = useRef<string | null>(authToken);
+  const languageRef = useRef<"zh-CN" | "en-US">(settings.language);
   const prevLlmApiKeyRef = useRef<string>(settings.llmApiKey.trim());
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const syncPendingRef = useRef<{
+    baseUrl: string;
+    silent: boolean;
+    forceFull: boolean;
+    userId?: string;
+  } | null>(null);
+  const syncGenerationRef = useRef<number>(0);
 
   useEffect(() => {
     kernelConnRef.current = kernelConn;
@@ -156,10 +168,20 @@ export function useWeaveStore() {
   }, [isAuthenticated]);
 
   useEffect(() => {
+    authTokenRef.current = authToken;
+  }, [authToken]);
+
+  useEffect(() => {
+    languageRef.current = settings.language;
+  }, [settings.language]);
+
+  useEffect(() => {
     return subscribeAuthTokens(({ token }) => {
       if (token) {
+        authTokenRef.current = token;
         setAuthToken((prev) => (prev === token ? prev : token));
       } else if (isAuthenticatedRef.current) {
+        authTokenRef.current = null;
         setAuthToken(null);
       }
     });
@@ -180,8 +202,15 @@ export function useWeaveStore() {
   }, []);
 
   const refreshDeptPlugins = useCallback(async (baseUrl: string) => {
+    const capturedGen = syncGenerationRef.current;
     try {
       const res = await fetchWeaveDeptPlugins(baseUrl);
+      if (
+        !isAuthenticatedRef.current ||
+        syncGenerationRef.current !== capturedGen
+      ) {
+        return;
+      }
       if (Array.isArray(res.items)) {
         setDepartments(res.items);
       }
@@ -215,6 +244,10 @@ export function useWeaveStore() {
   }, []);
 
   const resetSessionState = useCallback(() => {
+    syncGenerationRef.current += 1;
+    syncPendingRef.current = null;
+    isAuthenticatedRef.current = false;
+    authTokenRef.current = null;
     clearToken();
     setIsAuthenticated(false);
     setAuthEmail(null);
@@ -377,7 +410,7 @@ export function useWeaveStore() {
     };
   }, [kernelStatus?.engineRunning, kernelStatus?.kernelOnline, settings.openhandsBaseUrl]);
 
-  const syncWorkspaceData = useCallback(
+  const runSingleSync = useCallback(
     async (
       baseUrl: string,
       options: { silent?: boolean; forceFull?: boolean; userId?: string } = {},
@@ -385,13 +418,22 @@ export function useWeaveStore() {
       const { silent = false, forceFull = false } = options;
       const uid = options.userId || currentUserIdRef.current;
       if (!uid) return;
+      const capturedGen = syncGenerationRef.current;
 
       if (!silent) setIsSyncingData(true);
       try {
         // Hydrate from local IndexedDB cache immediately on initial load (cache-first SWR)
         let baseSnap = forceFull ? null : cacheSnapshotRef.current;
         if (!forceFull && !baseSnap) {
-          baseSnap = await loadWorkspaceCache(baseUrl, uid);
+          const loaded = await loadWorkspaceCache(baseUrl, uid);
+          if (
+            syncGenerationRef.current !== capturedGen ||
+            !isAuthenticatedRef.current ||
+            currentUserIdRef.current !== uid
+          ) {
+            return;
+          }
+          baseSnap = loaded;
           if (baseSnap) {
             cacheSnapshotRef.current = baseSnap;
             syncCursorRef.current = baseSnap.cursor;
@@ -408,16 +450,30 @@ export function useWeaveStore() {
 
         const cursor = forceFull ? null : baseSnap?.cursor ?? syncCursorRef.current;
         const delta = await syncWeaveDelta(baseUrl, cursor);
+        if (
+          syncGenerationRef.current !== capturedGen ||
+          !isAuthenticatedRef.current ||
+          currentUserIdRef.current !== uid
+        ) {
+          return;
+        }
         const merged = mergeSyncDelta(baseSnap, delta);
         persistSnapshot(baseUrl, uid, merged);
       } catch (err) {
+        if (
+          syncGenerationRef.current !== capturedGen ||
+          !isAuthenticatedRef.current ||
+          currentUserIdRef.current !== uid
+        ) {
+          return;
+        }
         if (
           err instanceof ApiAuthError &&
           (err.status === 401 || err.status === 403 || err.status === 422)
         ) {
           resetSessionState();
           showToast(
-            settings.language === "en-US"
+            languageRef.current === "en-US"
               ? "Session expired, please sign in again"
               : "登录状态已过期，请重新登录",
           );
@@ -425,7 +481,7 @@ export function useWeaveStore() {
           showToast(
             err instanceof Error
               ? err.message
-              : settings.language === "en-US"
+              : languageRef.current === "en-US"
                 ? "Failed to sync workspace data"
                 : "同步任务与审批失败",
           );
@@ -434,7 +490,63 @@ export function useWeaveStore() {
         if (!silent) setIsSyncingData(false);
       }
     },
-    [persistSnapshot, resetSessionState, settings.language, showToast],
+    [persistSnapshot, resetSessionState, showToast],
+  );
+
+  const syncWorkspaceData = useCallback(
+    async (
+      baseUrl: string,
+      options: { silent?: boolean; forceFull?: boolean; userId?: string } = {},
+    ) => {
+      const uid = options.userId || currentUserIdRef.current;
+      if (!uid) return;
+
+      if (syncInFlightRef.current) {
+        const prev = syncPendingRef.current;
+        syncPendingRef.current = {
+          baseUrl,
+          silent: prev
+            ? prev.silent && (options.silent ?? false)
+            : (options.silent ?? false),
+          forceFull: (prev?.forceFull ?? false) || (options.forceFull ?? false),
+          userId: options.userId ?? prev?.userId,
+        };
+        await syncInFlightRef.current;
+        return;
+      }
+
+      const loopPromise = (async () => {
+        let nextReq: {
+          baseUrl: string;
+          silent: boolean;
+          forceFull: boolean;
+          userId?: string;
+        } | null = {
+          baseUrl,
+          silent: options.silent ?? false,
+          forceFull: options.forceFull ?? false,
+          userId: options.userId,
+        };
+        while (nextReq) {
+          const req = nextReq;
+          syncPendingRef.current = null;
+          await runSingleSync(req.baseUrl, {
+            silent: req.silent,
+            forceFull: req.forceFull,
+            userId: req.userId,
+          });
+          nextReq = syncPendingRef.current;
+        }
+      })().finally(() => {
+        if (syncInFlightRef.current === loopPromise) {
+          syncInFlightRef.current = null;
+        }
+      });
+
+      syncInFlightRef.current = loopPromise;
+      await loopPromise;
+    },
+    [runSingleSync],
   );
 
   const clearCacheAndFullSync = useCallback(async () => {
@@ -447,9 +559,21 @@ export function useWeaveStore() {
       );
       return;
     }
+    syncGenerationRef.current += 1;
+    syncPendingRef.current = null;
+    if (syncInFlightRef.current) {
+      await syncInFlightRef.current.catch(() => {});
+    }
+    syncPendingRef.current = null;
     cacheSnapshotRef.current = null;
     syncCursorRef.current = null;
     await clearWorkspaceCache(settings.wanhuanApiBaseUrl, uid);
+    if (syncInFlightRef.current) {
+      await syncInFlightRef.current.catch(() => {});
+    }
+    syncPendingRef.current = null;
+    cacheSnapshotRef.current = null;
+    syncCursorRef.current = null;
     await syncWorkspaceData(settings.wanhuanApiBaseUrl, {
       silent: false,
       forceFull: true,
@@ -558,6 +682,8 @@ export function useWeaveStore() {
         setMembers(mapped);
         setCurrentUserId(me.id);
         currentUserIdRef.current = me.id;
+        isAuthenticatedRef.current = true;
+        authTokenRef.current = activeToken;
         setIsAuthenticated(true);
         setAuthEmail(me.email ?? null);
         setAuthToken(activeToken);
@@ -575,16 +701,57 @@ export function useWeaveStore() {
     };
   }, [refreshDeptPlugins, syncWorkspaceData]);
 
-  // Lightweight cursor-based incremental sync every 20s while window is visible
+  // Real-time SSE push signal consumer (replaces periodic 20s sync polling)
   useEffect(() => {
     if (!isAuthenticated) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void syncWorkspaceData(settings.wanhuanApiBaseUrl, { silent: true });
-      }
-    }, 20000);
-    return () => window.clearInterval(timer);
-  }, [isAuthenticated, settings.wanhuanApiBaseUrl, syncWorkspaceData]);
+    const baseUrl = settings.wanhuanApiBaseUrl;
+    let disposed = false;
+
+    const stream = startWeaveSseStream({
+      baseUrl,
+      getToken: () => authTokenRef.current ?? getSavedToken(),
+      onEvent: (evt) => {
+        if (disposed || !isAuthenticatedRef.current) return;
+        if (evt.type === "dept_plugin") {
+          void refreshDeptPlugins(baseUrl);
+        } else if (
+          evt.type === "task" ||
+          evt.type === "approval" ||
+          evt.type === "phase" ||
+          evt.type === "feedback" ||
+          evt.type === "deletion"
+        ) {
+          void syncWorkspaceData(baseUrl, { silent: true });
+        }
+      },
+      onReconnect: () => {
+        if (disposed || !isAuthenticatedRef.current) return;
+        void syncWorkspaceData(baseUrl, { silent: true });
+        void refreshDeptPlugins(baseUrl);
+      },
+      onAuthExpired: () => {
+        if (disposed || !isAuthenticatedRef.current) return;
+        resetSessionState();
+        showToast(
+          languageRef.current === "en-US"
+            ? "Session expired, please sign in again"
+            : "登录状态已过期，请重新登录",
+        );
+      },
+    });
+
+    return () => {
+      disposed = true;
+      stream.stop();
+    };
+  }, [
+    isAuthenticated,
+    refreshDeptPlugins,
+    resetSessionState,
+    settings.wanhuanApiBaseUrl,
+    showToast,
+    syncWorkspaceData,
+  ]);
 
   const setTheme = useCallback(
     (theme: ThemeMode) => {
@@ -637,6 +804,8 @@ export function useWeaveStore() {
       setMembers(mapped);
       setCurrentUserId(me.id);
       currentUserIdRef.current = me.id;
+      isAuthenticatedRef.current = true;
+      authTokenRef.current = token;
       setIsAuthenticated(true);
       setAuthEmail(me.email ?? fallbackEmail ?? null);
       setAuthToken(token);
@@ -653,7 +822,13 @@ export function useWeaveStore() {
           : `已登录万寰 / 星瀚账号：${me.name}`,
       );
     },
-    [settings.language, settings.wanhuanApiBaseUrl, showToast, syncWorkspaceData],
+    [
+      refreshDeptPlugins,
+      settings.language,
+      settings.wanhuanApiBaseUrl,
+      showToast,
+      syncWorkspaceData,
+    ],
   );
 
   const loginWanhuan = useCallback(
@@ -901,6 +1076,10 @@ export function useWeaveStore() {
             prev.map((t) => (t.id === res.task!.id ? res.task! : t)),
           );
         }
+        const conn = kernelConnRef.current;
+        if (conn?.running && conn.url) {
+          void wakeKernel(conn).catch(() => {});
+        }
         showToast(
           settings.language === "en-US"
             ? `Approved: ${res.approval.title}`
@@ -931,6 +1110,10 @@ export function useWeaveStore() {
           );
         }
         setRejectingApprovalId(null);
+        const conn = kernelConnRef.current;
+        if (conn?.running && conn.url) {
+          void wakeKernel(conn).catch(() => {});
+        }
         showToast(
           settings.language === "en-US"
             ? "Changes requested"
@@ -1018,6 +1201,10 @@ export function useWeaveStore() {
       setSelectedTaskId(res.task.id);
       setSelectedPhaseIndex(0);
       setActiveView("task_detail");
+      const conn = kernelConnRef.current;
+      if (conn?.running && conn.url) {
+        void wakeKernel(conn).catch(() => {});
+      }
       showToast(
         settings.language === "en-US"
           ? `Task created: ${res.task.title}`
@@ -1076,13 +1263,25 @@ export function useWeaveStore() {
           isKernelOnline &&
           conn
         ) {
-          try {
-            const st = await sendFollowup(conn, selectedTask.id, trimmed);
-            setKernelStatus(st);
-            forwarded = true;
-          } catch {
-            // If shouldRequeue is true, kernel worker will pick up the queued task on next tick
+          if (selectedTask.ohConversationId) {
+            try {
+              const st = await sendFollowup(conn, selectedTask.id, trimmed);
+              setKernelStatus(st);
+              forwarded = true;
+            } catch {
+              // If sendFollowup fails, fall back to wakeKernel below
+            }
           }
+          if (!forwarded) {
+            void wakeKernel(conn).catch(() => {});
+          }
+        } else if (
+          isOpenHandsExec &&
+          selectedTask.executionState !== "awaiting_intake" &&
+          conn?.running &&
+          conn.url
+        ) {
+          void wakeKernel(conn).catch(() => {});
         }
 
         showToast(
