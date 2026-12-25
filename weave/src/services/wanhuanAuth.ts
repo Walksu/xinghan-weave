@@ -1,4 +1,5 @@
 import type { Member, WanhuanMemberDto } from "../types/weave";
+import { isEnglishLocale } from "./settingsStorage";
 
 const TOKEN_STORAGE_KEY = "xinghan_weave_jwt_token_v1";
 const REFRESH_TOKEN_STORAGE_KEY = "xinghan_weave_refresh_token_v1";
@@ -43,7 +44,12 @@ export function mapWanhuanMember(dto: WanhuanMemberDto, index = 0): Member {
     id: dto.id,
     name: dto.name,
     shortName: dto.short_name || dto.name.slice(0, 1) || "U",
-    role: roleParts.length > 0 ? roleParts.join(" · ") : "内部成员",
+    role:
+      roleParts.length > 0
+        ? roleParts.join(" · ")
+        : isEnglishLocale()
+          ? "Member"
+          : "内部成员",
     deptId: "cross_domain",
     avatarBg: tone.bg,
     avatarText: tone.text,
@@ -123,7 +129,12 @@ export async function checkBackendHealth(baseUrl: string): Promise<{ ok: boolean
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : "无法连接到服务器",
+      error:
+        err instanceof Error
+          ? err.message
+          : isEnglishLocale()
+            ? "Unable to connect to server"
+            : "无法连接到服务器",
     };
   }
 }
@@ -152,7 +163,12 @@ export async function loginWithWanhuan(
   }
 
   if (!res.ok || !payload.success || !payload.data?.access_token) {
-    throw new Error(payload.message || `登录失败（HTTP ${res.status}）`);
+    throw new Error(
+      payload.message ||
+        (isEnglishLocale()
+          ? `Sign in failed (HTTP ${res.status})`
+          : `登录失败（HTTP ${res.status}）`),
+    );
   }
 
   const token = payload.data.access_token;
@@ -177,7 +193,10 @@ export async function fetchWanhuanMe(
   };
   if (!res.ok || !payload.success || !payload.data) {
     throw new ApiAuthError(
-      payload.message || `获取账号信息失败（HTTP ${res.status}）`,
+      payload.message ||
+        (isEnglishLocale()
+          ? `Failed to fetch profile (HTTP ${res.status})`
+          : `获取账号信息失败（HTTP ${res.status}）`),
       res.status,
     );
   }
@@ -200,7 +219,10 @@ export async function fetchWanhuanMembers(
   };
   if (!res.ok || !payload.success || !Array.isArray(payload.data)) {
     throw new ApiAuthError(
-      payload.message || `获取成员列表失败（HTTP ${res.status}）`,
+      payload.message ||
+        (isEnglishLocale()
+          ? `Failed to fetch members (HTTP ${res.status})`
+          : `获取成员列表失败（HTTP ${res.status}）`),
       res.status,
     );
   }
@@ -238,7 +260,10 @@ export async function refreshWanhuanSession(
     !payload.data?.user
   ) {
     throw new ApiAuthError(
-      payload.message || `登录态续期失败（HTTP ${res.status}）`,
+      payload.message ||
+        (isEnglishLocale()
+          ? `Session refresh failed (HTTP ${res.status})`
+          : `登录态续期失败（HTTP ${res.status}）`),
       res.status,
     );
   }
@@ -287,7 +312,12 @@ export async function exchangeWanhuanOAuthCode(
     // Non-JSON response
   }
   if (!res.ok || !payload.success || !payload.data?.access_token || !payload.data?.user) {
-    throw new Error(payload.message || `授权码换取登录态失败（HTTP ${res.status}）`);
+    throw new Error(
+      payload.message ||
+        (isEnglishLocale()
+          ? `OAuth code exchange failed (HTTP ${res.status})`
+          : `授权码换取登录态失败（HTTP ${res.status}）`),
+    );
   }
   saveTokens(payload.data.access_token, payload.data.refresh_token);
   return {
@@ -382,7 +412,12 @@ export async function authorizedJsonFetch<T>(
     token = await ensureRenewedAccessToken(base);
   }
   if (!token) {
-    throw new ApiAuthError("未登录或登录态已失效", 401);
+    throw new ApiAuthError(
+      isEnglishLocale()
+        ? "Not signed in or session expired"
+        : "未登录或登录态已失效",
+      401,
+    );
   }
 
   let res = await execute(token);
@@ -402,7 +437,10 @@ export async function authorizedJsonFetch<T>(
 
   if (!res.ok || !payload.success || payload.data === undefined) {
     throw new ApiAuthError(
-      payload.message || `请求失败（HTTP ${res.status}）`,
+      payload.message ||
+        (isEnglishLocale()
+          ? `Request failed (HTTP ${res.status})`
+          : `请求失败（HTTP ${res.status}）`),
       res.status,
     );
   }

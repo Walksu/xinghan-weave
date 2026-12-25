@@ -298,6 +298,28 @@ html.dark {
   [role="button"]:not([aria-disabled="true"]) {
     cursor: pointer;
   }
+
+  /* Dark-mode form control base defaults (layered so utility overrides like bg-transparent/border-0/dark:border-* win) */
+  html.dark input:not([type="checkbox"]):not([type="radio"]),
+  html.dark textarea,
+  html.dark select {
+    background-color: var(--bg-subtle);
+    color: var(--ink-primary);
+    border-color: var(--border-strong);
+  }
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: var(--ink-muted);
+  }
+  html.dark input:disabled,
+  html.dark textarea:disabled,
+  html.dark select:disabled {
+    background-color: #1F1F1D;
+    color: var(--ink-muted);
+  }
+  html.dark input[type="checkbox"] {
+    accent-color: #EEEEEA;
+  }
 }
 
 .font-mono-code {
@@ -683,26 +705,14 @@ html.dark .text-\[\#B45309\] {
   color: #FCD34D;
 }
 
-/* Form Controls */
-html.dark input:not([type="checkbox"]):not([type="radio"]),
-html.dark textarea,
-html.dark select {
-  background-color: var(--bg-subtle);
-  color: var(--ink-primary);
-  border-color: var(--border-strong);
-}
-html.dark input::placeholder,
-html.dark textarea::placeholder {
-  color: var(--ink-muted);
-}
-html.dark input:disabled,
-html.dark textarea:disabled,
-html.dark select:disabled {
+/* Form Controls: disabled arbitrary utility overrides */
+html.dark .disabled\:bg-\[\#EFEFED\]:disabled,
+html.dark .disabled\:bg-\[\#F7F7F5\]:disabled {
   background-color: #1F1F1D;
-  color: var(--ink-muted);
 }
-html.dark input[type="checkbox"] {
-  accent-color: #EEEEEA;
+html.dark .disabled\:text-\[\#686864\]:disabled,
+html.dark .disabled\:text-\[\#989892\]:disabled {
+  color: var(--ink-muted);
 }
 
 @keyframes pulseDot {

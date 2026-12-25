@@ -54,7 +54,13 @@ export function InlineDiffCard({ message }: InlineDiffCardProps) {
             {t("代码改动摘要", "Code Changes")}
           </span>
           {testStatus && (
-            <span className="font-mono-code text-[10.5px] px-2 py-0.5 rounded-full bg-[#ECFDF3] text-[#15803D] border border-[#BBF7D0]">
+            <span
+              className={`font-mono-code text-[10.5px] px-2 py-0.5 rounded-full border ${
+                /fail|error/i.test(testStatus)
+                  ? "bg-[#FEF2F2] text-[#B42318] border-[#FECACA]"
+                  : "bg-[#ECFDF3] text-[#15803D] border-[#BBF7D0]"
+              }`}
+            >
               {testStatus}
             </span>
           )}

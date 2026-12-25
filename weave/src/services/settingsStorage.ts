@@ -60,3 +60,30 @@ export function clearPersistedSettings(): WeaveSettings {
   }
   return { ...DEFAULT_SETTINGS };
 }
+
+export function isEnglishLocale(): boolean {
+  try {
+    if (
+      typeof document !== "undefined" &&
+      document.documentElement?.lang === "en-US"
+    ) {
+      return true;
+    }
+    if (
+      typeof document !== "undefined" &&
+      document.documentElement?.lang === "zh-CN"
+    ) {
+      return false;
+    }
+    if (typeof window !== "undefined" && window.localStorage) {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<WeaveSettings>;
+        return parsed.language === "en-US";
+      }
+    }
+  } catch {
+    // Ignore storage/DOM access errors
+  }
+  return false;
+}

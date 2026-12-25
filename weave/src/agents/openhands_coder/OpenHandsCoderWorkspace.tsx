@@ -62,12 +62,22 @@ export function OpenHandsCoderWorkspace({
   );
 
   const execState = task.executionState?.trim().toLowerCase() ?? "";
+  const isNonRunningState =
+    execState === "paused" ||
+    execState === "needs_intervention" ||
+    execState === "awaiting_review" ||
+    execState === "awaiting_intake" ||
+    execState === "completed" ||
+    execState === "error" ||
+    execState === "failed" ||
+    execState === "stuck";
   const isAgentRunning =
-    Boolean(kernelStatus?.activeTaskIds?.includes(task.id)) ||
-    execState === "running" ||
-    execState === "working" ||
-    execState === "loading" ||
-    execState === "init";
+    !isNonRunningState &&
+    (Boolean(kernelStatus?.activeTaskIds?.includes(task.id)) ||
+      execState === "running" ||
+      execState === "working" ||
+      execState === "loading" ||
+      execState === "init");
 
   // Derive top error/intervention banner strictly from kernelStatus & messages
   const latestSystemError = useMemo(() => {
@@ -132,11 +142,20 @@ export function OpenHandsCoderWorkspace({
     setDismissedBannerKey(null);
   }, [task.id]);
 
+  const lastMessageContent = messages[messages.length - 1]?.content;
+  const lastUiEvent = visibleUiEvents[visibleUiEvents.length - 1];
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !stickBottomRef.current) return;
     el.scrollTop = el.scrollHeight;
-  }, [task.id, messages.length, visibleUiEvents.length]);
+  }, [
+    task.id,
+    messages.length,
+    visibleUiEvents.length,
+    lastMessageContent,
+    lastUiEvent,
+  ]);
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;

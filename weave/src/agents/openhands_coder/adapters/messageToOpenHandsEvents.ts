@@ -817,7 +817,13 @@ function convertWeaveMessageToEvent(msg: WeaveMessage): OpenHandsEvent {
         timestamp,
         source: "agent",
         kind: "AgentErrorEvent",
-        tool_name: asString(meta.tool) || msg.senderName || "agent",
+        tool_name:
+          asOptionalString(meta.tool) ||
+          asOptionalString(meta.code) ||
+          (msg.senderName && msg.senderName !== "AgentErrorEvent"
+            ? msg.senderName
+            : "") ||
+          "agent",
         tool_call_id:
           asOptionalString(meta.toolCallId) ||
           `${SYNTHETIC_TOOL_CALL_PREFIX}${eventId}`,
@@ -920,8 +926,12 @@ export function weaveMessagesToOpenHandsEvents(
   members: Member[],
 ): MessageConversionResult {
   const memberById = new Map<string, Member>();
+  const memberByName = new Map<string, Member>();
   for (const member of members) {
     memberById.set(member.id, member);
+    if (member.name) {
+      memberByName.set(member.name, member);
+    }
   }
 
   const allEvents: OpenHandsEvent[] = [];
@@ -939,7 +949,11 @@ export function weaveMessagesToOpenHandsEvents(
 
     const meta = asRecord(msg.metadata);
     const attachments = parseAttachments(meta.attachments);
-    const senderMember = msg.senderId ? memberById.get(msg.senderId) : undefined;
+    const senderMember = msg.senderId
+      ? memberById.get(msg.senderId)
+      : msg.role === "user" && msg.senderName
+        ? memberByName.get(msg.senderName)
+        : undefined;
 
     attributionByEventId.set(event.id, {
       senderId: msg.senderId,

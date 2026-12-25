@@ -125,7 +125,7 @@ export function isFileImage(
 ): boolean {
   const mime = (file.type || "").toLowerCase();
   if (mime.startsWith("image/")) {
-    return ALLOWED_IMAGE_MIME_TYPES.has(mime) || mime === "image/bmp";
+    return ALLOWED_IMAGE_MIME_TYPES.has(mime);
   }
   const ext = (file.name || "").split(".").pop()?.toLowerCase() ?? "";
   return ["png", "jpg", "jpeg", "gif", "webp"].includes(ext);

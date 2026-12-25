@@ -59,7 +59,9 @@ export function OpenHandsModal({
       } catch (err) {
         if (!cancelled) {
           setLiveError(
-            err instanceof Error ? err.message : "读取内核状态失败",
+            err instanceof Error
+              ? err.message
+              : t("读取内核状态失败", "Failed to read kernel status"),
           );
         }
       }
@@ -135,6 +137,7 @@ export function OpenHandsModal({
         <button
           type="button"
           onClick={onClose}
+          aria-label={t("关闭", "Close")}
           className="p-1 rounded-md text-[#989892] hover:text-[#141413] hover:bg-[#F4F4F2]"
         >
           <X className="w-4 h-4" />
@@ -163,7 +166,9 @@ export function OpenHandsModal({
               </span>
             </div>
             <div>
-              <span className="text-[#989892]">Agent Server：</span>
+              <span className="text-[#989892]">
+                {t("Agent Server：", "Agent Server: ")}
+              </span>
               <span className="font-mono-code text-[#141413] break-all">
                 {status?.agentServerUrl ?? t("按需拉起", "On demand")}
               </span>

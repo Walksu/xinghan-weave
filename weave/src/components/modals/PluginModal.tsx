@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Briefcase,
   Code2,
@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { OPTIONAL_PLUGINS } from "../../data/catalog";
-import { useI18n } from "../../services/i18n";
+import { localizeDeptName, useI18n } from "../../services/i18n";
 import type { Department, DepartmentPluginInput } from "../../types/weave";
 import { Modal } from "../ui/Modal";
 
@@ -39,20 +39,20 @@ interface PluginModalProps {
 }
 
 const ICON_OPTIONS = [
-  { id: "git-merge", label: "流程", Icon: GitMerge },
-  { id: "file-text", label: "文档", Icon: FileText },
-  { id: "code-2", label: "编码", Icon: Code2 },
-  { id: "cpu", label: "硬件", Icon: Cpu },
-  { id: "sparkles", label: "算法", Icon: Sparkles },
-  { id: "pen-tool", label: "内容", Icon: PenTool },
-  { id: "headphones", label: "客服", Icon: Headphones },
-  { id: "layers", label: "平台", Icon: Layers },
-  { id: "shield", label: "合规", Icon: Shield },
-  { id: "briefcase", label: "业务", Icon: Briefcase },
-  { id: "database", label: "数据", Icon: Database },
-  { id: "globe", label: "海外", Icon: Globe },
-  { id: "wrench", label: "运维", Icon: Wrench },
-  { id: "message-square", label: "沟通", Icon: MessageSquare },
+  { id: "git-merge", labelZh: "流程", labelEn: "Workflow", Icon: GitMerge },
+  { id: "file-text", labelZh: "文档", labelEn: "Docs", Icon: FileText },
+  { id: "code-2", labelZh: "编码", labelEn: "Code", Icon: Code2 },
+  { id: "cpu", labelZh: "硬件", labelEn: "Hardware", Icon: Cpu },
+  { id: "sparkles", labelZh: "算法", labelEn: "AI", Icon: Sparkles },
+  { id: "pen-tool", labelZh: "内容", labelEn: "Content", Icon: PenTool },
+  { id: "headphones", labelZh: "客服", labelEn: "Support", Icon: Headphones },
+  { id: "layers", labelZh: "平台", labelEn: "Platform", Icon: Layers },
+  { id: "shield", labelZh: "合规", labelEn: "Compliance", Icon: Shield },
+  { id: "briefcase", labelZh: "业务", labelEn: "Business", Icon: Briefcase },
+  { id: "database", labelZh: "数据", labelEn: "Data", Icon: Database },
+  { id: "globe", labelZh: "海外", labelEn: "Global", Icon: Globe },
+  { id: "wrench", labelZh: "运维", labelEn: "Ops", Icon: Wrench },
+  { id: "message-square", labelZh: "沟通", labelEn: "Comms", Icon: MessageSquare },
 ];
 
 type OrgDepartmentForm = {
@@ -82,13 +82,23 @@ export function PluginModal({
   onUpdate,
   onDelete,
 }: PluginModalProps) {
-  const { t } = useI18n();
+  const { isEn, t } = useI18n();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<OrgDepartmentForm>(EMPTY_FORM);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setEditingId(null);
+      setShowForm(false);
+      setForm(EMPTY_FORM);
+      setConfirmDeleteId(null);
+      setError(null);
+    }
+  }, [open]);
 
   const iconMap = useMemo(
     () => Object.fromEntries(ICON_OPTIONS.map((o) => [o.id, o.Icon])),
@@ -216,6 +226,7 @@ export function PluginModal({
         <button
           type="button"
           onClick={onClose}
+          aria-label={t("关闭", "Close")}
           className="p-1 rounded-md text-[#989892] hover:text-[#141413] hover:bg-[#F4F4F2]"
         >
           <X className="w-4 h-4" />
@@ -261,7 +272,7 @@ export function PluginModal({
                 }
                 className="codex-btn-ghost px-2.5 py-1 rounded-full text-[11px] font-medium"
               >
-                + {preset.name}
+                + {localizeDeptName(preset.id, preset.name, isEn)}
               </button>
             ))}
           </div>
@@ -325,7 +336,7 @@ export function PluginModal({
                 onChange={(e) =>
                   setForm((f) => ({ ...f, name: e.target.value }))
                 }
-                placeholder="例如：自媒体与内容"
+                placeholder={t("例如：自媒体与内容", "e.g., Content Ops")}
                 className="w-full rounded-lg border border-[#E2E2DF] bg-white px-2.5 py-1.5 text-[12px] focus:outline-none focus:border-[#141413]"
               />
             </div>
@@ -369,14 +380,16 @@ export function PluginModal({
               {t("图标", "Icon")}
             </label>
             <div className="flex flex-wrap gap-1.5">
-              {ICON_OPTIONS.map(({ id, label, Icon }) => {
+              {ICON_OPTIONS.map(({ id, labelZh, labelEn, Icon }) => {
                 const active = form.icon === id;
+                const label = t(labelZh, labelEn);
                 return (
                   <button
                     key={id}
                     type="button"
                     onClick={() => setForm((f) => ({ ...f, icon: id }))}
                     title={label}
+                    aria-label={label}
                     className={`w-8 h-8 rounded-lg border flex items-center justify-center transition ${
                       active
                         ? "bg-[#141413] text-white border-[#141413] dark:border-[#EEEEEA]"
@@ -488,6 +501,7 @@ export function PluginModal({
                           type="button"
                           onClick={() => startEdit(dept)}
                           title={t("编辑", "Edit")}
+                          aria-label={t("编辑", "Edit")}
                           className="p-1.5 rounded-md text-[#686864] hover:text-[#141413] hover:bg-[#F4F4F2]"
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -496,6 +510,7 @@ export function PluginModal({
                           type="button"
                           onClick={() => setConfirmDeleteId(dept.id)}
                           title={t("删除", "Delete")}
+                          aria-label={t("删除", "Delete")}
                           className="p-1.5 rounded-md text-[#989892] hover:text-[#B42318] hover:bg-[#FEF2F2]"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

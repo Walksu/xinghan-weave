@@ -25,7 +25,7 @@ export function Modal({
       }}
     >
       <div
-        className={`bg-white dark:bg-[var(--bg-elevated)] border border-[#E5E5E1] rounded-2xl ${maxWidthClass} w-full p-5 shadow-modal`}
+        className={`bg-white dark:bg-[var(--bg-elevated)] border border-[#E5E5E1] dark:border-[#3F3F3A] rounded-2xl ${maxWidthClass} w-full max-h-[calc(100vh-2rem)] overflow-y-auto p-5 shadow-modal`}
       >
         {children}
       </div>

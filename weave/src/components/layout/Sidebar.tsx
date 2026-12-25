@@ -105,6 +105,16 @@ export function Sidebar({
     [visibleRecentTasks],
   );
 
+  const visibleTaskCount = useMemo(() => {
+    return tasks.filter(
+      (task) =>
+        task.visibility !== "private" ||
+        task.creatorId === currentUserId ||
+        task.assigneeId === currentUserId ||
+        task.collaboratorIds.includes(currentUserId),
+    ).length;
+  }, [tasks, currentUserId]);
+
   const deptTaskCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const task of tasks) {
@@ -126,7 +136,7 @@ export function Sidebar({
         <div
           onClick={onCloseMobile}
           aria-hidden="true"
-          className="fixed inset-0 top-10 bg-black/20 backdrop-blur-[1px] z-30 lg:hidden transition-opacity"
+          className="fixed inset-0 top-10 bg-black/20 dark:bg-black/50 backdrop-blur-[1px] z-30 lg:hidden transition-opacity"
         />
       )}
       <aside
@@ -181,7 +191,7 @@ export function Sidebar({
                 <span>{t("全部任务", "All tasks")}</span>
               </span>
               <span className="tabular-nums text-[11px] text-[#989892]">
-                {tasks.length}
+                {visibleTaskCount}
               </span>
             </button>
           </nav>

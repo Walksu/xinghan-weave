@@ -374,6 +374,7 @@ class KernelWorker:
                 "last_event_count": 0,
                 "paused": False,
                 "pause_reported": False,
+                "followup_seq": 0,
                 "approver_id": task.get("assigneeId") or task.get("creatorId"),
             }
 
@@ -472,6 +473,7 @@ class KernelWorker:
                 "last_event_count": 0,
                 "paused": is_paused,
                 "pause_reported": is_paused,
+                "followup_seq": 0,
                 "approver_id": task.get("assigneeId") or task.get("creatorId"),
             }
         logger.info("Adopted in-flight task %s (conv=%s, paused=%s)", task_id, conv_id, is_paused)
@@ -558,6 +560,11 @@ class KernelWorker:
         ctx = self._ensure_active_context(task_id)
         if not ctx:
             return False
+        with self._state_lock:
+            live = self._active_by_task.get(task_id)
+            if live:
+                live["interrupted"] = True
+                live["followup_seq"] = int(live.get("followup_seq") or 0) + 1
         self.adapter.interrupt(ctx["conversation_id"])
         self._safe_patch_task(task_id, {"executionState": "needs_intervention"})
         self._release_lock(task_id)
@@ -577,22 +584,34 @@ class KernelWorker:
 
         with self._state_lock:
             ctx = self._active_by_task.get(task_id)
-            ctx_copy = dict(ctx) if ctx else None
+            if ctx is not None:
+                ctx["paused"] = False
+                ctx["pause_reported"] = False
+                ctx["interrupted"] = False
+                ctx["last_progress_at"] = time.monotonic()
+                ctx["followup_seq"] = int(ctx.get("followup_seq") or 0) + 1
+                ctx["followup_inflight"] = int(ctx.get("followup_inflight") or 0) + 1
+                ctx_copy = dict(ctx)
+            else:
+                ctx_copy = None
 
         if ctx_copy:
             conv_id = ctx_copy["conversation_id"]
-            if clean_images:
-                self.adapter.send_message(conv_id, text, image_urls=clean_images, run=True)
-            else:
-                self.adapter.send_message(conv_id, text, run=True)
-            self._resume_if_needed(conv_id)
-            now = time.monotonic()
-            with self._state_lock:
-                live = self._active_by_task.get(task_id)
-                if live:
-                    live["paused"] = False
-                    live["pause_reported"] = False
-                    live["last_progress_at"] = now
+            try:
+                if clean_images:
+                    self.adapter.send_message(conv_id, text, image_urls=clean_images, run=True)
+                else:
+                    self.adapter.send_message(conv_id, text, run=True)
+                self._resume_if_needed(conv_id)
+            finally:
+                now = time.monotonic()
+                with self._state_lock:
+                    live = self._active_by_task.get(task_id)
+                    if live:
+                        live["paused"] = False
+                        live["pause_reported"] = False
+                        live["last_progress_at"] = now
+                        live["followup_inflight"] = max(0, int(live.get("followup_inflight") or 0) - 1)
             self._safe_patch_task(task_id, {"status": "running", "executionState": "running"})
             return True
 
@@ -606,41 +625,56 @@ class KernelWorker:
 
         resolved_repo = str(Path(repo_path).resolve())
         rkey = self._repo_key(resolved_repo)
+        reserved_lock = False
         with self._state_lock:
+            if self._shutting_down:
+                return False
             if self.cfg.repo_concurrency_lock and rkey in self._locked_repos and self._locked_repos[rkey] != task_id:
                 return False
-
-        try:
-            info = self.adapter.get_conversation(conv_id)
-        except OpenHandsApiError as e:
-            if e.status in (404, 410):
-                return False
-            raise
-        if isinstance(info, dict) and info.get("archived_at"):
-            return False
-
-        if clean_images:
-            self.adapter.send_message(conv_id, text, image_urls=clean_images, run=True)
-        else:
-            self.adapter.send_message(conv_id, text, run=True)
-        self._resume_if_needed(conv_id)
-
-        now = time.monotonic()
-        with self._state_lock:
             if self.cfg.repo_concurrency_lock:
                 self._locked_repos[rkey] = task_id
-            self._active_by_task[task_id] = {
-                "conversation_id": conv_id,
-                "repo_path": resolved_repo,
-                "started_at": now,
-                "last_progress_at": now,
-                "last_event_count": 0,
-                "paused": False,
-                "pause_reported": False,
-                "approver_id": task_obj.get("assigneeId") or task_obj.get("creatorId"),
-            }
-        self._safe_patch_task(task_id, {"status": "running", "executionState": "running"})
-        return True
+                reserved_lock = True
+
+        try:
+            try:
+                info = self.adapter.get_conversation(conv_id)
+            except OpenHandsApiError as e:
+                if e.status in (404, 410):
+                    return False
+                raise
+            if isinstance(info, dict) and info.get("archived_at"):
+                return False
+
+            if clean_images:
+                self.adapter.send_message(conv_id, text, image_urls=clean_images, run=True)
+            else:
+                self.adapter.send_message(conv_id, text, run=True)
+            self._resume_if_needed(conv_id)
+
+            now = time.monotonic()
+            with self._state_lock:
+                if self.cfg.repo_concurrency_lock:
+                    self._locked_repos[rkey] = task_id
+                self._active_by_task[task_id] = {
+                    "conversation_id": conv_id,
+                    "repo_path": resolved_repo,
+                    "started_at": now,
+                    "last_progress_at": now,
+                    "last_event_count": 0,
+                    "paused": False,
+                    "pause_reported": False,
+                    "interrupted": False,
+                    "followup_seq": 0,
+                    "approver_id": task_obj.get("assigneeId") or task_obj.get("creatorId"),
+                }
+            reserved_lock = False
+            self._safe_patch_task(task_id, {"status": "running", "executionState": "running"})
+            return True
+        finally:
+            if reserved_lock:
+                with self._state_lock:
+                    if task_id not in self._active_by_task and self._locked_repos.get(rkey) == task_id:
+                        self._locked_repos.pop(rkey, None)
 
     def shutdown(self) -> None:
         with self._state_lock:
@@ -664,6 +698,9 @@ class KernelWorker:
             conv_id = ctx["conversation_id"]
             repo_path = ctx["repo_path"]
             elapsed = int(time.monotonic() - ctx["started_at"])
+            snapshot_followup_seq = int(ctx.get("followup_seq") or 0)
+            if int(ctx.get("followup_inflight") or 0) > 0 or bool(ctx.get("interrupted")):
+                continue
 
             try:
                 info = self.adapter.get_conversation(conv_id)
@@ -738,6 +775,20 @@ class KernelWorker:
                     self.adapter.git_diff,
                     summary=final_text,
                 )
+                with self._state_lock:
+                    live = self._active_by_task.get(task_id)
+                    superseded = (
+                        live is None
+                        or bool(live.get("interrupted"))
+                        or int(live.get("followup_inflight") or 0) > 0
+                        or int(live.get("followup_seq") or 0) != snapshot_followup_seq
+                    )
+                if superseded:
+                    logger.info(
+                        "Skipping stale finished transition for %s because a follow-up or interrupt occurred mid-poll",
+                        task_id,
+                    )
+                    continue
                 self._safe_patch_task(
                     task_id,
                     {
@@ -795,6 +846,16 @@ class KernelWorker:
                     logger.warning("create_final_approval failed for %s: %s", task_id, e)
                 self._release_lock(task_id)
             elif status in ("error", "stuck"):
+                with self._state_lock:
+                    live = self._active_by_task.get(task_id)
+                    superseded = (
+                        live is None
+                        or bool(live.get("interrupted"))
+                        or int(live.get("followup_inflight") or 0) > 0
+                        or int(live.get("followup_seq") or 0) != snapshot_followup_seq
+                    )
+                if superseded:
+                    continue
                 err_detail = extract_error_summary(events)
                 summary = (
                     f"会话 {conv_id[:8]} 状态变为 {status}：{err_detail}"
@@ -816,6 +877,16 @@ class KernelWorker:
                 )
                 self._release_lock(task_id)
             elif now - last_progress_at > self.cfg.stall_timeout_sec:
+                with self._state_lock:
+                    live = self._active_by_task.get(task_id)
+                    superseded = (
+                        live is None
+                        or bool(live.get("interrupted"))
+                        or int(live.get("followup_inflight") or 0) > 0
+                        or int(live.get("followup_seq") or 0) != snapshot_followup_seq
+                    )
+                if superseded:
+                    continue
                 self._safe_patch_task(task_id, {"executionState": "needs_intervention"})
                 self._safe_upsert_phase(
                     task_id,

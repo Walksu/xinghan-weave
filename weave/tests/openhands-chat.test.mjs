@@ -29,6 +29,15 @@ async function loadOpenHandsBundle() {
         } from "./src/agents/openhands_coder/logic/eventThoughtHelpers.ts";
         export { SecurityRisk } from "./src/agents/openhands_coder/types/ohEvents.ts";
         export { OpenHandsCoderWorkspace } from "./src/agents/openhands_coder/OpenHandsCoderWorkspace.tsx";
+        export { ChatStatusIndicator } from "./src/agents/openhands_coder/components/ChatStatusIndicator.tsx";
+        export { CustomChatInput } from "./src/agents/openhands_coder/components/CustomChatInput.tsx";
+        export { useCoderComposerStore } from "./src/agents/openhands_coder/stores/useCoderComposerStore.ts";
+        export {
+          isFileImage,
+          validateAttachments,
+          readFileAsAttachmentInput,
+        } from "./src/agents/openhands_coder/utils/fileValidation.ts";
+        export { OpenHandsModal } from "./src/components/modals/OpenHandsModal.tsx";
         export { ManualWorkspace } from "./src/agents/manual/ManualWorkspace.tsx";
         export { SharedComposerShell } from "./src/agents/shared/SharedComposerShell.tsx";
         export { useWeaveStore } from "./src/hooks/useWeaveStore.ts";
@@ -746,11 +755,13 @@ test("OpenHandsCoderWorkspace renders CollapsibleThinking, EventGroup, user attr
   assert.ok(html.includes("Alice Chen"));
 });
 
-function createHookRunner(React, fn) {
+function createHookRunner(React, fn, options = {}) {
+  const runEffects = Boolean(options.runEffects);
   const internals =
     React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
   const hooks = [];
   let index = 0;
+  let pendingEffects = [];
 
   const depsChanged = (prev, next) =>
     !prev ||
@@ -790,8 +801,21 @@ function createHookRunner(React, fn) {
       }
       return hooks[i].value;
     },
-    useEffect() {},
+    useEffect(effect, deps) {
+      const i = index++;
+      if (!runEffects) return;
+      const prev = hooks[i];
+      if (!prev || deps === undefined || depsChanged(prev.deps, deps)) {
+        pendingEffects.push({ i, effect, deps });
+      }
+    },
     useLayoutEffect() {},
+    useSyncExternalStore(subscribe, getSnapshot) {
+      const i = index++;
+      hooks[i] = getSnapshot();
+      return hooks[i];
+    },
+    useDebugValue() {},
     useContext(ctx) {
       return ctx._currentValue;
     },
@@ -807,13 +831,39 @@ function createHookRunner(React, fn) {
       const prevH = internals.H;
       internals.H = dispatcher;
       index = 0;
+      pendingEffects = [];
+      let out;
       try {
-        return fn(...args);
+        out = fn(...args);
       } finally {
         internals.H = prevH;
       }
+      for (const entry of pendingEffects) {
+        if (typeof hooks[entry.i]?.cleanup === "function") {
+          hooks[entry.i].cleanup();
+        }
+        const cleanup = entry.effect();
+        hooks[entry.i] = { deps: entry.deps, cleanup };
+      }
+      return out;
     },
   };
+}
+
+function findElementByTestId(node, testId) {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElementByTestId(child, testId);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (node.props?.["data-testid"] === testId) return node;
+  if (node.props?.children) {
+    return findElementByTestId(node.props.children, testId);
+  }
+  return null;
 }
 
 function findElementByType(node, targetType) {
@@ -1012,4 +1062,331 @@ test("sendComposerFeedback rethrows API errors after showToast and ManualWorkspa
     globalThis.window = prevWindow;
     globalThis.fetch = prevFetch;
   }
+});
+
+test("ChatStatusIndicator renders all executionState branches including awaiting_intake, queued, needs_intervention, awaiting_review", async () => {
+  const { React, renderToStaticMarkup, I18nProvider, ChatStatusIndicator } =
+    await loadOpenHandsBundle();
+
+  const cases = [
+    ["awaiting_intake", "Awaiting intake"],
+    ["queued", "Queued · Waiting for worker..."],
+    ["running", "Agent is running..."],
+    ["paused", "Paused"],
+    ["needs_intervention", "Needs intervention"],
+    ["awaiting_review", "Awaiting review"],
+    ["error", "Execution error"],
+  ];
+
+  for (const [executionState, expectedLabel] of cases) {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        I18nProvider,
+        { lang: "en-US" },
+        React.createElement(ChatStatusIndicator, {
+          task: { id: "wt_1", status: "running", executionState },
+          kernelStatus: {
+            kernelOnline: true,
+            engineRunning: true,
+            engineStarting: false,
+            agentServerUrl: "http://127.0.0.1:8090",
+            sdkVersion: "1.0.0",
+            hasAuthToken: true,
+            hasLlmKey: true,
+            llmModel: "auto",
+            activeTaskIds: [],
+            lastError: null,
+          },
+        }),
+      ),
+    );
+    assert.ok(
+      html.includes(expectedLabel),
+      `Expected ChatStatusIndicator for executionState="${executionState}" to include "${expectedLabel}", got: ${html}`,
+    );
+  }
+});
+
+test("OpenHandsCoderWorkspace suppresses live-thinking when paused/needs_intervention, supports senderName fallback attribution, and OpenHandsModal renders gracefully", async () => {
+  const {
+    React,
+    renderToStaticMarkup,
+    I18nProvider,
+    OpenHandsCoderWorkspace,
+    OpenHandsModal,
+    InlineApprovalCard,
+    InlineDiffCard,
+    ChatMessage,
+    ToolEventRow,
+    EmptyThreadState,
+  } = await loadOpenHandsBundle();
+
+  const noop = () => {};
+  const sharedComponents = {
+    ChatMessage,
+    ToolEventRow,
+    InlineDiffCard,
+    InlineApprovalCard,
+    EmptyThreadState,
+  };
+
+  const pausedHtml = renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      { lang: "en-US" },
+      React.createElement(OpenHandsCoderWorkspace, {
+        task: {
+          id: "wt_paused",
+          title: "Paused Task",
+          deptId: "code_general",
+          deptLabel: "Engineering",
+          agentType: "openhands_coder",
+          engineLabel: "OpenHands",
+          status: "running",
+          visibility: "dept",
+          creatorId: "U1",
+          assigneeId: "U1",
+          collaboratorIds: ["U1"],
+          updatedAt: "10:15",
+          diffStats: "",
+          repoPath: "D:\\repos\\weave",
+          ohConversationId: "conv_paused",
+          executionState: "paused",
+          branch: null,
+          ohSessionUrl: null,
+          phases: [],
+          codeArtifact: null,
+          prdArtifact: null,
+        },
+        messages: [
+          {
+            id: "m_name_fallback",
+            seqId: 1,
+            taskId: "wt_paused",
+            role: "user",
+            senderId: null,
+            senderName: "Bob Li",
+            content: "Check this diff",
+            metadata: {},
+            time: "10:10",
+          },
+          {
+            id: "m_diff_fail",
+            seqId: 2,
+            taskId: "wt_paused",
+            role: "diff",
+            senderId: null,
+            senderName: "CodePatch",
+            content: "Failing test diff",
+            metadata: {
+              kind: "code_patch",
+              testStatus: "2 tests failed",
+              files: [{ name: "a.ts", stats: "+1 -1", lines: [] }],
+            },
+            time: "10:11",
+          },
+        ],
+        isLoadingMessages: false,
+        approvals: [],
+        members: MEMBERS,
+        currentUser: MEMBERS[0],
+        kernelStatus: {
+          kernelOnline: true,
+          engineRunning: true,
+          engineStarting: false,
+          agentServerUrl: "http://127.0.0.1:8090",
+          sdkVersion: "1.0.0",
+          hasAuthToken: true,
+          hasLlmKey: true,
+          llmModel: "auto",
+          activeTaskIds: ["wt_paused"],
+          lastError: null,
+        },
+        activeLlmModel: "auto",
+        sharedComponents,
+        onPauseTask: noop,
+        onResumeTask: noop,
+        onInterruptTask: noop,
+        onUpdateVisibility: noop,
+        onDeleteTask: noop,
+        onApproveApproval: noop,
+        onRejectApproval: noop,
+        onSendComposer: noop,
+      }),
+    ),
+  );
+
+  assert.equal(pausedHtml.includes('data-testid="live-thinking"'), false);
+  assert.ok(pausedHtml.includes("Bob Li · Reviewer"));
+  assert.ok(pausedHtml.includes(">BL<"));
+  assert.ok(pausedHtml.includes("bg-[#FEF2F2] text-[#B42318] border-[#FECACA]"));
+
+  const modalHtml = renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      { lang: "en-US" },
+      React.createElement(OpenHandsModal, {
+        open: true,
+        task: null,
+        onClose: noop,
+        onNotify: noop,
+      }),
+    ),
+  );
+  assert.ok(modalHtml.includes("Headless OpenHands Engine"));
+  assert.ok(modalHtml.includes("Offline"));
+  assert.ok(modalHtml.includes('aria-label="Close"'));
+  assert.equal(modalHtml.includes(":3000"), false);
+});
+
+test("CustomChatInput preserves history navigation across ArrowUp -> ArrowUp -> ArrowDown -> ArrowDown", async () => {
+  const { React, CustomChatInput, useCoderComposerStore } =
+    await loadOpenHandsBundle();
+
+  const taskId = "wt_hist_nav";
+  useCoderComposerStore.getState().resetTaskComposer(taskId);
+
+  const mockEditable = {
+    _text: "",
+    innerHTML: "",
+    scrollTop: 0,
+    scrollHeight: 20,
+    clientHeight: 20,
+    focus() {},
+    get textContent() {
+      return this._text;
+    },
+    set textContent(v) {
+      this._text = String(v ?? "");
+    },
+    get innerText() {
+      return this._text;
+    },
+    set innerText(v) {
+      this._text = String(v ?? "");
+    },
+  };
+
+  const runner = createHookRunner(React, (props) => CustomChatInput(props), {
+    runEffects: true,
+  });
+  const baseProps = {
+    taskId,
+    effectiveModel: "auto",
+    sentHistory: ["cmd1", "cmd2", "cmd3"],
+    onSubmit: () => {},
+  };
+
+  let tree = runner.render(baseProps);
+  let inputNode = findElementByTestId(tree, "chat-input");
+  assert.ok(inputNode);
+  inputNode.props.ref.current = mockEditable;
+  tree = runner.render(baseProps);
+  inputNode = findElementByTestId(tree, "chat-input");
+
+  const makeKeyEvent = (key) => ({
+    key,
+    keyCode: key === "ArrowUp" ? 38 : 40,
+    shiftKey: false,
+    nativeEvent: { isComposing: false },
+    preventDefault() {},
+  });
+
+  // 1st ArrowUp -> cmd3
+  inputNode.props.onKeyDown(makeKeyEvent("ArrowUp"));
+  assert.equal(mockEditable.textContent, "cmd3");
+  tree = runner.render(baseProps);
+  inputNode = findElementByTestId(tree, "chat-input");
+  assert.equal(mockEditable.textContent, "cmd3");
+
+  // 2nd ArrowUp -> cmd2 (previously stuck on cmd3!)
+  inputNode.props.onKeyDown(makeKeyEvent("ArrowUp"));
+  assert.equal(mockEditable.textContent, "cmd2");
+  tree = runner.render(baseProps);
+  inputNode = findElementByTestId(tree, "chat-input");
+
+  // 3rd ArrowUp -> cmd1
+  inputNode.props.onKeyDown(makeKeyEvent("ArrowUp"));
+  assert.equal(mockEditable.textContent, "cmd1");
+  tree = runner.render(baseProps);
+  inputNode = findElementByTestId(tree, "chat-input");
+
+  // ArrowDown -> cmd2
+  inputNode.props.onKeyDown(makeKeyEvent("ArrowDown"));
+  assert.equal(mockEditable.textContent, "cmd2");
+  tree = runner.render(baseProps);
+  inputNode = findElementByTestId(tree, "chat-input");
+
+  // ArrowDown -> cmd3
+  inputNode.props.onKeyDown(makeKeyEvent("ArrowDown"));
+  assert.equal(mockEditable.textContent, "cmd3");
+  tree = runner.render(baseProps);
+  inputNode = findElementByTestId(tree, "chat-input");
+
+  // ArrowDown past newest -> restores initial empty draft ""
+  inputNode.props.onKeyDown(makeKeyEvent("ArrowDown"));
+  assert.equal(mockEditable.textContent, "");
+});
+
+test("AgentErrorEvent resolves tool_name from meta.code when meta.tool is absent and senderName is AgentErrorEvent", async () => {
+  const { weaveMessagesToOpenHandsEvents } = await loadOpenHandsBundle();
+
+  const res = weaveMessagesToOpenHandsEvents(
+    [
+      {
+        id: "err_code_1",
+        seqId: 1,
+        taskId: "wt_err",
+        role: "system",
+        senderId: null,
+        senderName: "AgentErrorEvent",
+        content: "Authentication expired",
+        metadata: {
+          eventKind: "AgentErrorEvent",
+          code: "ACPAuthRequired",
+          toolCallId: "tc-auth-1",
+        },
+        time: "12:00",
+      },
+      {
+        id: "err_code_2",
+        seqId: 2,
+        taskId: "wt_err",
+        role: "system",
+        senderId: null,
+        senderName: "AgentErrorEvent",
+        content: "Generic agent failure",
+        metadata: {
+          eventKind: "AgentErrorEvent",
+          toolCallId: "tc-gen-1",
+        },
+        time: "12:01",
+      },
+    ],
+    MEMBERS,
+  );
+
+  assert.equal(res.uiEvents[0].kind, "AgentErrorEvent");
+  assert.equal(res.uiEvents[0].tool_name, "ACPAuthRequired");
+  assert.equal(res.uiEvents[1].kind, "AgentErrorEvent");
+  assert.equal(res.uiEvents[1].tool_name, "agent");
+});
+
+test("fileValidation treats image/bmp consistently across isFileImage, validateAttachments, and readFileAsAttachmentInput", async () => {
+  const { isFileImage, validateAttachments, readFileAsAttachmentInput } =
+    await loadOpenHandsBundle();
+
+  const bmpFile = new File([new Uint8Array([0x42, 0x4d, 0x00])], "sample.bmp", {
+    type: "image/bmp",
+  });
+
+  assert.equal(isFileImage(bmpFile), false);
+
+  const validation = validateAttachments([bmpFile], [], [], "en-US");
+  assert.equal(validation.isValid, true);
+
+  const payload = await readFileAsAttachmentInput(bmpFile, { lang: "en-US" });
+  assert.equal(payload.isImage, false);
+  assert.equal(payload.dataUrl, undefined);
+  assert.equal(payload.name, "sample.bmp");
 });

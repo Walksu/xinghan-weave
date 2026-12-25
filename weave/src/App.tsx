@@ -185,6 +185,10 @@ export function App() {
       <OpenHandsModal
         open={ohModalOpen}
         task={store.selectedTask}
+        kernelStatus={store.kernelStatus}
+        kernelError={store.kernelError}
+        kernelConnUrl={store.kernelConnUrl}
+        kernelLogPath={store.kernelLogPath}
         onClose={() => setOhModalOpen(false)}
         onNotify={store.showToast}
       />

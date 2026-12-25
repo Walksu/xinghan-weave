@@ -72,15 +72,91 @@ import type {
   WeaveTask,
 } from "../types/weave";
 
-const GUEST_USER: Member = {
-  id: "__guest__",
-  name: "未登录",
-  shortName: "登",
-  role: "请登录万寰 / 星瀚账号",
-  deptId: "cross_domain",
-  avatarBg: "#ECECE9",
-  avatarText: "#686864",
-};
+function buildGuestUser(language: "zh-CN" | "en-US"): Member {
+  const isEn = language === "en-US";
+  return {
+    id: "__guest__",
+    name: isEn ? "Not signed in" : "未登录",
+    shortName: isEn ? "?" : "登",
+    role: isEn ? "Sign in to Wanhuan / Xinghan" : "请登录万寰 / 星瀚账号",
+    deptId: "cross_domain",
+    avatarBg: "#ECECE9",
+    avatarText: "#686864",
+  };
+}
+
+export interface FeedbackDispatchPlan {
+  isOpenHandsExec: boolean;
+  canDirectFollowup: boolean;
+  shouldRequeue: boolean;
+}
+
+export function computeFeedbackDispatchPlan(params: {
+  agentType?: string | null;
+  repoPath?: string | null;
+  executionState?: string | null;
+  ohConversationId?: string | null;
+  isKernelOnline: boolean;
+}): FeedbackDispatchPlan {
+  const isOpenHandsExec =
+    params.agentType === "openhands_coder" &&
+    Boolean(params.repoPath?.trim());
+  const execState = params.executionState ?? "";
+  const isAwaitingIntake = execState === "awaiting_intake";
+  const isAlreadyQueued = execState === "queued";
+  const hasConv = Boolean(params.ohConversationId?.trim());
+  const isIdleOrTerminal =
+    !execState ||
+    ["idle", "awaiting_review", "completed", "needs_intervention"].includes(
+      execState,
+    );
+
+  const canDirectFollowup =
+    isOpenHandsExec &&
+    !isAwaitingIntake &&
+    !isAlreadyQueued &&
+    params.isKernelOnline &&
+    hasConv;
+
+  const shouldRequeue =
+    isOpenHandsExec &&
+    !isAwaitingIntake &&
+    !canDirectFollowup &&
+    (!params.isKernelOnline || isIdleOrTerminal);
+
+  return {
+    isOpenHandsExec,
+    canDirectFollowup,
+    shouldRequeue,
+  };
+}
+
+export function buildFeedbackPromptWithAttachments(
+  text: string,
+  attachments: AgentAttachmentInput[],
+): string {
+  let textWithSnippets = text.trim();
+
+  for (const att of attachments) {
+    if (typeof att.textSnippet === "string" && att.textSnippet.length > 0) {
+      const snippetBlock = `[Attached file: ${att.name}]\n\`\`\`\n${att.textSnippet}\n\`\`\``;
+      textWithSnippets = textWithSnippets
+        ? `${textWithSnippets}\n\n${snippetBlock}`
+        : snippetBlock;
+    } else if (!att.isImage || att.uploadAsFile) {
+      const label = att.isImage ? "Attached file" : "Attached binary file";
+      const fileNote = `[${label}: ${att.name} (${att.size} bytes)]`;
+      textWithSnippets = textWithSnippets
+        ? `${textWithSnippets}\n${fileNote}`
+        : fileNote;
+    }
+  }
+
+  if (!textWithSnippets && attachments.length > 0) {
+    textWithSnippets = `[Attached ${attachments.length} file(s)]`;
+  }
+  return textWithSnippets;
+}
 
 function buildMappedMembers(
   me: WanhuanMemberDto,
@@ -146,6 +222,8 @@ export function useWeaveStore() {
 
   const selectedTaskIdRef = useRef<string>("");
   const messagesRequestIdRef = useRef<number>(0);
+  const latestMsgReqByTaskRef = useRef<Map<string, number>>(new Map());
+  const nonSilentMsgLoadingCountRef = useRef<number>(0);
 
   const toastTimerRef = useRef<number | null>(null);
   const initialBaseUrlRef = useRef<string>(settings.wanhuanApiBaseUrl);
@@ -207,25 +285,57 @@ export function useWeaveStore() {
     async (baseUrl: string, taskId: string, opts: { silent?: boolean } = {}) => {
       if (!taskId || !isAuthenticatedRef.current) return;
       const reqId = ++messagesRequestIdRef.current;
+      latestMsgReqByTaskRef.current.set(taskId, reqId);
       const capturedGen = syncGenerationRef.current;
-      if (!opts.silent) setIsLoadingMessages(true);
+      const isNonSilent = !opts.silent;
+      if (isNonSilent) {
+        nonSilentMsgLoadingCountRef.current += 1;
+        setIsLoadingMessages(true);
+      }
       try {
-        const res = await fetchWeaveTaskMessages(baseUrl, taskId, { limit: 500 });
-        if (
-          syncGenerationRef.current !== capturedGen ||
-          !isAuthenticatedRef.current
-        ) {
-          return;
+        const collected: WeaveMessage[] = [];
+        let afterId: number | undefined;
+        const seenCursors = new Set<number>();
+        for (let page = 0; page < 10; page += 1) {
+          const res = await fetchWeaveTaskMessages(baseUrl, taskId, {
+            afterId,
+            limit: 500,
+          });
+          if (
+            syncGenerationRef.current !== capturedGen ||
+            !isAuthenticatedRef.current ||
+            latestMsgReqByTaskRef.current.get(taskId) !== reqId
+          ) {
+            return;
+          }
+          if (Array.isArray(res.items) && res.items.length > 0) {
+            collected.push(...res.items);
+          }
+          if (
+            !res.hasMore ||
+            typeof res.lastId !== "number" ||
+            seenCursors.has(res.lastId)
+          ) {
+            break;
+          }
+          seenCursors.add(res.lastId);
+          afterId = res.lastId;
         }
         setMessagesByTask((prev) => ({
           ...prev,
-          [taskId]: Array.isArray(res.items) ? res.items : [],
+          [taskId]: collected,
         }));
       } catch {
         // Keep existing cached thread on transient error
       } finally {
-        if (reqId === messagesRequestIdRef.current && !opts.silent) {
-          setIsLoadingMessages(false);
+        if (isNonSilent && syncGenerationRef.current === capturedGen) {
+          nonSilentMsgLoadingCountRef.current = Math.max(
+            0,
+            nonSilentMsgLoadingCountRef.current - 1,
+          );
+          if (nonSilentMsgLoadingCountRef.current === 0) {
+            setIsLoadingMessages(false);
+          }
         }
       }
     },
@@ -301,6 +411,8 @@ export function useWeaveStore() {
     setTasks([]);
     setApprovals([]);
     setMessagesByTask({});
+    latestMsgReqByTaskRef.current.clear();
+    nonSilentMsgLoadingCountRef.current = 0;
     setIsLoadingMessages(false);
     setLastSyncedAt(null);
     syncCursorRef.current = null;
@@ -319,8 +431,6 @@ export function useWeaveStore() {
   // Auto-start embedded weave-kernel with the Tauri desktop app
   useEffect(() => {
     let cancelled = false;
-    let pollTimer: number | null = null;
-    let bootFailures = 0;
 
     const boot = async () => {
       try {
@@ -334,36 +444,15 @@ export function useWeaveStore() {
           return;
         }
         setKernelError(null);
-
-        const poll = async () => {
-          const active = kernelConnRef.current;
-          if (!active?.running || !active.url || cancelled) return;
-          try {
-            const st = await fetchKernelStatus(active);
-            if (cancelled) return;
-            bootFailures = 0;
-            setKernelStatus(st);
-            setKernelError(st.lastError);
-            setOpenhandsOnline(resolveOpenhandsOnline(st));
-          } catch (err) {
-            if (cancelled) return;
-            bootFailures += 1;
-            if (bootFailures > 4) {
-              setKernelError(err instanceof Error ? err.message : "内核连接中断");
-              setKernelStatus(null);
-            }
-          }
-        };
-
-        await poll();
-        if (!cancelled) {
-          pollTimer = window.setInterval(() => {
-            void poll();
-          }, 3000);
-        }
       } catch (err) {
         if (!cancelled) {
-          setKernelError(err instanceof Error ? err.message : "启动本地内核失败");
+          setKernelError(
+            err instanceof Error
+              ? err.message
+              : languageRef.current === "en-US"
+                ? "Failed to start local kernel"
+                : "启动本地内核失败",
+          );
         }
       }
     };
@@ -371,9 +460,51 @@ export function useWeaveStore() {
     void boot();
     return () => {
       cancelled = true;
-      if (pollTimer !== null) window.clearInterval(pollTimer);
     };
   }, []);
+
+  // Poll live status whenever kernelConn is running (survives initial boot retry / restartKernel)
+  useEffect(() => {
+    if (!kernelConn?.running || !kernelConn.url) return;
+    let cancelled = false;
+    let bootFailures = 0;
+
+    const poll = async () => {
+      const active = kernelConnRef.current;
+      if (!active?.running || !active.url || cancelled) return;
+      try {
+        const st = await fetchKernelStatus(active);
+        if (cancelled) return;
+        bootFailures = 0;
+        setKernelStatus(st);
+        setKernelError(st.lastError);
+        setOpenhandsOnline(resolveOpenhandsOnline(st));
+      } catch (err) {
+        if (cancelled) return;
+        bootFailures += 1;
+        if (bootFailures > 4) {
+          setKernelError(
+            err instanceof Error
+              ? err.message
+              : languageRef.current === "en-US"
+                ? "Kernel connection lost"
+                : "内核连接中断",
+          );
+          setKernelStatus(null);
+        }
+      }
+    };
+
+    void poll();
+    const pollTimer = window.setInterval(() => {
+      void poll();
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(pollTimer);
+    };
+  }, [kernelConn?.running, kernelConn?.url]);
 
   // Push live auth tokens + LLM config to embedded weave-kernel whenever they change
   useEffect(() => {
@@ -999,6 +1130,7 @@ export function useWeaveStore() {
     authEmail,
     authToken,
     isAuthenticated,
+    refreshDeptPlugins,
     resetSessionState,
     settings.language,
     settings.wanhuanApiBaseUrl,
@@ -1006,12 +1138,17 @@ export function useWeaveStore() {
     syncWorkspaceData,
   ]);
 
+  const guestUser = useMemo(
+    () => buildGuestUser(settings.language),
+    [settings.language],
+  );
+
   const currentUser = useMemo(
     () =>
       isAuthenticated
-        ? members.find((m) => m.id === currentUserId) ?? members[0] ?? GUEST_USER
-        : GUEST_USER,
-    [isAuthenticated, members, currentUserId],
+        ? members.find((m) => m.id === currentUserId) ?? members[0] ?? guestUser
+        : guestUser,
+    [isAuthenticated, members, currentUserId, guestUser],
   );
 
   const selectedTask = useMemo(
@@ -1044,10 +1181,11 @@ export function useWeaveStore() {
   );
 
   const resetSettings = useCallback(() => {
+    const isEn = settings.language === "en-US";
     const defaults = clearPersistedSettings();
     setSettings(defaults);
-    showToast("已恢复默认设置");
-  }, [showToast]);
+    showToast(isEn ? "Restored default settings" : "已恢复默认设置");
+  }, [settings.language, showToast]);
 
   const selectDepartment = useCallback((deptId: string) => {
     setActiveView("dept");
@@ -1103,7 +1241,11 @@ export function useWeaveStore() {
         );
       } catch (err) {
         showToast(
-          err instanceof Error ? err.message : "修改可见范围失败",
+          err instanceof Error
+            ? err.message
+            : settings.language === "en-US"
+              ? "Failed to update visibility"
+              : "修改可见范围失败",
         );
       }
     },
@@ -1130,7 +1272,13 @@ export function useWeaveStore() {
         });
         showToast(settings.language === "en-US" ? "Task deleted" : "任务已删除");
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "删除任务失败");
+        showToast(
+          err instanceof Error
+            ? err.message
+            : settings.language === "en-US"
+              ? "Failed to delete task"
+              : "删除任务失败",
+        );
       }
     },
     [selectedTaskId, settings.language, settings.wanhuanApiBaseUrl, showToast],
@@ -1165,7 +1313,13 @@ export function useWeaveStore() {
             : `已批准放行：${res.approval.title}`,
         );
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "审批操作失败");
+        showToast(
+          err instanceof Error
+            ? err.message
+            : settings.language === "en-US"
+              ? "Approval action failed"
+              : "审批操作失败",
+        );
       }
     },
     [refreshTaskMessages, settings.language, settings.wanhuanApiBaseUrl, showToast],
@@ -1202,7 +1356,13 @@ export function useWeaveStore() {
             : "已携带批注打回",
         );
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "打回操作失败");
+        showToast(
+          err instanceof Error
+            ? err.message
+            : settings.language === "en-US"
+              ? "Reject action failed"
+              : "打回操作失败",
+        );
       }
     },
     [refreshTaskMessages, settings.language, settings.wanhuanApiBaseUrl, showToast],
@@ -1302,25 +1462,10 @@ export function useWeaveStore() {
       const rawAttachments = Array.isArray(meta?.attachments)
         ? meta.attachments
         : [];
-      let textWithSnippets = text.trim();
-
-      for (const att of rawAttachments) {
-        if (typeof att.textSnippet === "string" && att.textSnippet.length > 0) {
-          const snippetBlock = `[Attached file: ${att.name}]\n\`\`\`\n${att.textSnippet}\n\`\`\``;
-          textWithSnippets = textWithSnippets
-            ? `${textWithSnippets}\n\n${snippetBlock}`
-            : snippetBlock;
-        } else if (!att.isImage) {
-          const binaryNote = `[Attached binary file: ${att.name} (${att.size} bytes)]`;
-          textWithSnippets = textWithSnippets
-            ? `${textWithSnippets}\n${binaryNote}`
-            : binaryNote;
-        }
-      }
-
-      if (!textWithSnippets && rawAttachments.length > 0) {
-        textWithSnippets = `[Attached ${rawAttachments.length} file(s)]`;
-      }
+      const textWithSnippets = buildFeedbackPromptWithAttachments(
+        text,
+        rawAttachments,
+      );
       if (!textWithSnippets) return;
 
       const attachmentsMeta: AgentAttachmentInput[] = rawAttachments.map(
@@ -1341,30 +1486,25 @@ export function useWeaveStore() {
         .map((a) => a.dataUrl!);
 
       try {
-        const isOpenHandsExec =
-          selectedTask.agentType === "openhands_coder" &&
-          Boolean(selectedTask.repoPath?.trim());
         const conn = kernelConnRef.current;
         const isKernelOnline = Boolean(
           conn?.running && conn.url && kernelStatus?.kernelOnline,
         );
-        const isIdleOrTerminal =
-          !selectedTask.executionState ||
-          ["idle", "awaiting_review", "completed", "needs_intervention"].includes(
-            selectedTask.executionState,
-          );
-        const shouldRequeue =
-          isOpenHandsExec &&
-          selectedTask.executionState !== "awaiting_intake" &&
-          (!isKernelOnline || isIdleOrTerminal);
+        const plan = computeFeedbackDispatchPlan({
+          agentType: selectedTask.agentType,
+          repoPath: selectedTask.repoPath,
+          executionState: selectedTask.executionState,
+          ohConversationId: selectedTask.ohConversationId,
+          isKernelOnline,
+        });
 
-        const updated = await sendWeaveTaskFeedback(
+        let updated = await sendWeaveTaskFeedback(
           settings.wanhuanApiBaseUrl,
           selectedTask.id,
           textWithSnippets,
           model,
           {
-            requeue: shouldRequeue,
+            requeue: plan.shouldRequeue,
             attachments: attachmentsMeta,
           },
         );
@@ -1377,13 +1517,9 @@ export function useWeaveStore() {
         });
 
         let forwarded = false;
-        if (
-          isOpenHandsExec &&
-          selectedTask.executionState !== "awaiting_intake" &&
-          isKernelOnline &&
-          conn
-        ) {
-          if (selectedTask.ohConversationId) {
+        let fallbackRequeued = false;
+        if (plan.isOpenHandsExec && selectedTask.executionState !== "awaiting_intake") {
+          if (plan.canDirectFollowup && conn) {
             try {
               const st = await sendFollowup(
                 conn,
@@ -1393,20 +1529,36 @@ export function useWeaveStore() {
               );
               setKernelStatus(st);
               forwarded = true;
+              setTasks((prev) =>
+                prev.map((t) =>
+                  t.id === updated.id
+                    ? { ...t, status: "running", executionState: "running" }
+                    : t,
+                ),
+              );
             } catch {
-              // If sendFollowup fails, fall back to wakeKernel below
+              // Direct follow-up failed (e.g. conversation expired on agent-server);
+              // fallback-requeue the task so worker.dispatch_one can spin up a fresh run.
+              try {
+                updated = await updateWeaveTask(
+                  settings.wanhuanApiBaseUrl,
+                  updated.id,
+                  { status: "running", executionState: "queued" },
+                );
+                setTasks((prev) =>
+                  prev.map((t) => (t.id === updated.id ? updated : t)),
+                );
+                fallbackRequeued = true;
+              } catch {
+                // Keep saved feedback even if fallback PATCH fails
+              }
             }
-          }
-          if (!forwarded) {
+            if (!forwarded) {
+              void wakeKernel(conn).catch(() => {});
+            }
+          } else if (conn?.running && conn.url) {
             void wakeKernel(conn).catch(() => {});
           }
-        } else if (
-          isOpenHandsExec &&
-          selectedTask.executionState !== "awaiting_intake" &&
-          conn?.running &&
-          conn.url
-        ) {
-          void wakeKernel(conn).catch(() => {});
         }
 
         showToast(
@@ -1414,7 +1566,7 @@ export function useWeaveStore() {
             ? settings.language === "en-US"
               ? "Feedback saved & sent to kernel"
               : "已保存并下发至编码内核"
-            : shouldRequeue
+            : plan.shouldRequeue || fallbackRequeued
               ? settings.language === "en-US"
                 ? "Feedback saved & task requeued"
                 : "已保存指令并重新加入编码队列"
@@ -1423,7 +1575,13 @@ export function useWeaveStore() {
                 : "已保存补充指令",
         );
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "发送指令失败");
+        showToast(
+          err instanceof Error
+            ? err.message
+            : settings.language === "en-US"
+              ? "Failed to send instruction"
+              : "发送指令失败",
+        );
         throw err;
       }
     },
@@ -1445,7 +1603,12 @@ export function useWeaveStore() {
       kernelConnRef.current = conn;
       if (!conn.running || !conn.url) {
         setKernelError(conn.error);
-        showToast(conn.error || "内核启动失败");
+        showToast(
+          conn.error ||
+            (settings.language === "en-US"
+              ? "Failed to start kernel"
+              : "内核启动失败"),
+        );
         return;
       }
       await new Promise((r) => window.setTimeout(r, 600));
@@ -1460,7 +1623,12 @@ export function useWeaveStore() {
           : "正在启动 OpenHands 编码引擎...",
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "启动引擎失败";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : settings.language === "en-US"
+            ? "Failed to start engine"
+            : "启动引擎失败";
       setKernelError(msg);
       showToast(msg);
     }
@@ -1479,7 +1647,13 @@ export function useWeaveStore() {
           : "已停止 OpenHands 编码引擎",
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "停止引擎失败");
+      showToast(
+        err instanceof Error
+          ? err.message
+          : settings.language === "en-US"
+            ? "Failed to stop engine"
+            : "停止引擎失败",
+      );
     }
   }, [settings.language, showToast]);
 
@@ -1497,10 +1671,20 @@ export function useWeaveStore() {
             : "已重启内置 weave-kernel",
         );
       } else {
-        showToast(info.error || "重启内核失败");
+        showToast(
+          info.error ||
+            (settings.language === "en-US"
+              ? "Failed to restart kernel"
+              : "重启内核失败"),
+        );
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "重启内核失败";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : settings.language === "en-US"
+            ? "Failed to restart kernel"
+            : "重启内核失败";
       setKernelError(msg);
       showToast(msg);
     }
@@ -1535,7 +1719,13 @@ export function useWeaveStore() {
         showToast(msg);
         void syncWorkspaceData(settings.wanhuanApiBaseUrl, { silent: true });
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "操作编码任务失败");
+        showToast(
+          err instanceof Error
+            ? err.message
+            : settings.language === "en-US"
+              ? "Failed to operate coding task"
+              : "操作编码任务失败",
+        );
       }
     },
     [settings.language, settings.wanhuanApiBaseUrl, showToast, syncWorkspaceData],
@@ -1559,6 +1749,7 @@ export function useWeaveStore() {
     autostartEnabled,
     openhandsOnline,
     kernelConnUrl: kernelConn?.url ?? null,
+    kernelLogPath: kernelConn?.log_path ?? null,
     kernelStatus,
     kernelError,
     startEngine,
@@ -1589,6 +1780,7 @@ export function useWeaveStore() {
     loginWithBrowser,
     logoutWanhuan,
     refreshWanhuanMembers,
+    refreshTaskMessages,
     syncWorkspaceData,
     selectGlobalNav,
     saveSettings,

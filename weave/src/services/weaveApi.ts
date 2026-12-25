@@ -52,6 +52,7 @@ export async function updateWeaveTask(
     visibility: TaskVisibility;
     assigneeId: string;
     status: WeaveTask["status"];
+    executionState: WeaveTask["executionState"];
     title: string;
   }>,
 ): Promise<WeaveTask> {

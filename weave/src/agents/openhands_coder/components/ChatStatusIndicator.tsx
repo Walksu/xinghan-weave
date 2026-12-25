@@ -47,6 +47,29 @@ function resolveStatusDisplay(
 
   const execState = task?.executionState?.trim().toLowerCase() ?? "";
 
+  if (execState === "awaiting_intake") {
+    return {
+      label: t("待立项审批", "Awaiting intake"),
+      color: "#D97706",
+      pulse: true,
+    };
+  }
+
+  if (execState === "queued") {
+    if (kernelStatus && !kernelStatus.kernelOnline) {
+      return {
+        label: t("等待本地内核上线…", "Waiting for local kernel..."),
+        color: "#989892",
+        pulse: true,
+      };
+    }
+    return {
+      label: t("队列等待中…", "Queued · Waiting for worker..."),
+      color: "#2563EB",
+      pulse: true,
+    };
+  }
+
   if (
     execState === "running" ||
     execState === "working" ||
@@ -65,6 +88,22 @@ function resolveStatusDisplay(
       label: t("已暂停", "Paused"),
       color: "#D97706",
       pulse: false,
+    };
+  }
+
+  if (execState === "needs_intervention") {
+    return {
+      label: t("需人工介入", "Needs intervention"),
+      color: "var(--oh-status-error, #B42318)",
+      pulse: false,
+    };
+  }
+
+  if (execState === "awaiting_review") {
+    return {
+      label: t("待终审放行", "Awaiting review"),
+      color: "#7C3AED",
+      pulse: true,
     };
   }
 

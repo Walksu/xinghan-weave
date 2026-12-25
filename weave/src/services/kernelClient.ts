@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isEnglishLocale } from "./settingsStorage";
 import { isTauriRuntime } from "./windowControls";
 
 export interface KernelConnectionInfo {
@@ -42,7 +43,11 @@ async function kernelRequest<T>(
   options: { method?: "GET" | "POST"; body?: unknown; timeoutMs?: number } = {},
 ): Promise<T> {
   if (!conn.url) {
-    throw new Error("本地 weave-kernel 尚未启动");
+    throw new Error(
+      isEnglishLocale()
+        ? "Local weave-kernel is not started"
+        : "本地 weave-kernel 尚未启动",
+    );
   }
   const controller = new AbortController();
   const timer = globalThis.setTimeout(
@@ -65,7 +70,12 @@ async function kernelRequest<T>(
       message?: string;
     };
     if (!res.ok || json.success === false) {
-      throw new Error(json.message || `内核请求失败 (${res.status})`);
+      throw new Error(
+        json.message ||
+          (isEnglishLocale()
+            ? `Kernel request failed (${res.status})`
+            : `内核请求失败 (${res.status})`),
+      );
     }
     return (json.data ?? (json as unknown as T));
   } finally {
@@ -92,7 +102,9 @@ export async function restartKernelProcess(
       running: false,
       url: null,
       token: "",
-      error: "仅桌面客户端支持重启内置内核",
+      error: isEnglishLocale()
+        ? "Restarting the embedded kernel is only supported in the desktop app"
+        : "仅桌面客户端支持重启内置内核",
     };
   }
   return invoke<KernelConnectionInfo>("restart_kernel", {

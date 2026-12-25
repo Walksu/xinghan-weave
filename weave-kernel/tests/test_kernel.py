@@ -1723,6 +1723,323 @@ class KernelTestCase(unittest.TestCase):
                 run=True,
             )
 
+    def test_agent_error_event_preserves_tool_and_server_returns_json_on_task_errors(self):
+        events = [
+            {
+                "id": "err-1",
+                "kind": "AgentErrorEvent",
+                "tool_name": "file_editor",
+                "error": "Target string not found",
+            }
+        ]
+        mapped = extract_messages_from_events("conv-err", events)
+        self.assertEqual(len(mapped), 1)
+        self.assertEqual(mapped[0]["metadata"]["eventKind"], "AgentErrorEvent")
+        self.assertEqual(mapped[0]["metadata"]["tool"], "file_editor")
+        self.assertEqual(mapped[0]["metadata"]["code"], "file_editor")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_cfg(tmp)
+            runtime = KernelRuntime(cfg, "ctrl-secret")
+            mock_worker = MagicMock()
+            mock_worker.active_task_ids.return_value = []
+            mock_worker.send_followup.side_effect = OpenHandsApiError("upstream 500", status=500)
+            mock_worker.pause_task.side_effect = OpenHandsApiError("pause error 500", status=500)
+            runtime.worker = mock_worker
+
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(runtime))
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                for path, payload in (
+                    ("/tasks/followup/wt_err", {"message": "hello"}),
+                    ("/tasks/pause/wt_err", {}),
+                ):
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{port}{path}",
+                        data=json.dumps(payload).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/json",
+                            "X-Weave-Kernel-Token": "ctrl-secret",
+                        },
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(req)
+                    self.assertEqual(ctx.exception.code, 502)
+                    err_body = json.loads(ctx.exception.read().decode("utf-8"))
+                    self.assertFalse(err_body["success"])
+                    self.assertIn("500", err_body["message"])
+            finally:
+                runtime.shutdown()
+                httpd.shutdown()
+                httpd.server_close()
+                t.join(timeout=2)
+
+    def test_poll_active_skips_stale_finished_when_concurrent_followup_occurs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_cfg(tmp)
+            cloud = MagicMock()
+            adapter = MagicMock()
+            worker = KernelWorker(cfg, cloud, adapter)
+
+            task = {
+                "id": "wt_race",
+                "title": "Race test",
+                "agentType": "openhands_coder",
+                "repoPath": tmp,
+                "status": "running",
+                "executionState": "queued",
+                "assigneeId": "U1",
+                "creatorId": "U1",
+            }
+            adapter.start_conversation.return_value = {"id": "conv-race-1"}
+            self.assertTrue(worker.dispatch_one(task))
+            cloud.patch_task.reset_mock()
+            cloud.create_final_approval.reset_mock()
+
+            adapter.get_conversation.return_value = {"execution_status": "finished"}
+            adapter.search_events.return_value = {"items": []}
+            adapter.get_final_response.return_value = "done first pass"
+            adapter.git_changes.return_value = []
+
+            def inject_followup(_repo_path):
+                worker.send_followup("wt_race", "Keep going with follow-up")
+                return []
+
+            adapter.git_changes.side_effect = inject_followup
+            worker.poll_active()
+
+            # Follow-up must keep task active and prevent stale awaiting_review / final approval
+            self.assertIn("wt_race", worker.active_task_ids())
+            cloud.create_final_approval.assert_not_called()
+            patched_states = [
+                call.args[1].get("executionState")
+                for call in cloud.patch_task.call_args_list
+                if isinstance(call.args[1], dict)
+            ]
+            self.assertNotIn("awaiting_review", patched_states)
+
+    def test_concurrent_barrier_followup_and_interrupt_prevent_stale_finished_and_repo_lock_collision(self):
+        # (a) Threading barrier: poll_active sees finished BEFORE send_followup's blocking send_message completes
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_cfg(tmp)
+            cloud = MagicMock()
+            adapter = MagicMock()
+            worker = KernelWorker(cfg, cloud, adapter)
+
+            task = {
+                "id": "wt_barrier_fup",
+                "title": "Barrier Followup",
+                "agentType": "openhands_coder",
+                "repoPath": tmp,
+                "status": "running",
+                "executionState": "queued",
+                "assigneeId": "U1",
+                "creatorId": "U1",
+            }
+            adapter.start_conversation.return_value = {"id": "conv-bf"}
+            self.assertTrue(worker.dispatch_one(task))
+            cloud.patch_task.reset_mock()
+            cloud.create_final_approval.reset_mock()
+
+            in_send = threading.Event()
+            release_send = threading.Event()
+            poll_finished_git = threading.Event()
+
+            adapter.get_conversation.return_value = {"execution_status": "finished"}
+            adapter.search_events.return_value = {"items": []}
+            adapter.get_final_response.return_value = "first pass"
+
+            def blocking_send(*_args, **_kwargs):
+                in_send.set()
+                release_send.wait(timeout=3)
+                return {"id": "ev-fup"}
+
+            def gated_git_changes(_repo):
+                # Wait until send_followup is mid-flight inside blocking adapter.send_message
+                self.assertTrue(in_send.wait(timeout=3))
+                poll_finished_git.set()
+                return []
+
+            adapter.send_message.side_effect = blocking_send
+            adapter.git_changes.side_effect = gated_git_changes
+
+            t_fup = threading.Thread(target=worker.send_followup, args=("wt_barrier_fup", "Follow-up mid-poll"))
+            t_fup.start()
+            self.assertTrue(in_send.wait(timeout=3))
+            # Case a1: poll_active runs while send_followup is mid-flight inside adapter.send_message
+            adapter.git_changes.side_effect = None
+            adapter.git_changes.return_value = []
+            worker.poll_active()
+            release_send.set()
+            t_fup.join(timeout=3)
+
+            self.assertIn("wt_barrier_fup", worker.active_task_ids())
+            cloud.create_final_approval.assert_not_called()
+            patched_states = [
+                call.args[1].get("executionState")
+                for call in cloud.patch_task.call_args_list
+                if isinstance(call.args[1], dict)
+            ]
+            self.assertNotIn("awaiting_review", patched_states)
+
+            # Case a2: poll_active captures snapshot FIRST, blocks in git_changes, and send_followup starts mid-poll
+            cloud.patch_task.reset_mock()
+            cloud.create_final_approval.reset_mock()
+            in_send_2 = threading.Event()
+            release_send_2 = threading.Event()
+            in_git_2 = threading.Event()
+
+            def blocking_send_2(*_args, **_kwargs):
+                in_send_2.set()
+                release_send_2.wait(timeout=3)
+                return {"id": "ev-fup-2"}
+
+            def gated_git_2(_repo):
+                in_git_2.set()
+                self.assertTrue(in_send_2.wait(timeout=3))
+                poll_finished_git.set()
+                return []
+
+            adapter.send_message.side_effect = blocking_send_2
+            adapter.git_changes.side_effect = gated_git_2
+
+            t_poll = threading.Thread(target=worker.poll_active)
+            t_poll.start()
+            self.assertTrue(in_git_2.wait(timeout=3))
+            t_fup_2 = threading.Thread(target=worker.send_followup, args=("wt_barrier_fup", "Follow-up after poll snapshot"))
+            t_fup_2.start()
+            t_poll.join(timeout=3)
+            self.assertTrue(poll_finished_git.is_set())
+            release_send_2.set()
+            t_fup_2.join(timeout=3)
+
+            self.assertIn("wt_barrier_fup", worker.active_task_ids())
+            cloud.create_final_approval.assert_not_called()
+            patched_states_2 = [
+                call.args[1].get("executionState")
+                for call in cloud.patch_task.call_args_list
+                if isinstance(call.args[1], dict)
+            ]
+            self.assertNotIn("awaiting_review", patched_states_2)
+
+        # (b) Threading barrier: poll_active sees finished while interrupt_task is mid-flight in adapter.interrupt
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_cfg(tmp)
+            cloud = MagicMock()
+            adapter = MagicMock()
+            worker = KernelWorker(cfg, cloud, adapter)
+
+            task = {
+                "id": "wt_barrier_int",
+                "title": "Barrier Interrupt",
+                "agentType": "openhands_coder",
+                "repoPath": tmp,
+                "status": "running",
+                "executionState": "queued",
+                "assigneeId": "U1",
+                "creatorId": "U1",
+            }
+            adapter.start_conversation.return_value = {"id": "conv-bi"}
+            self.assertTrue(worker.dispatch_one(task))
+            cloud.patch_task.reset_mock()
+            cloud.create_final_approval.reset_mock()
+
+            in_interrupt = threading.Event()
+            release_interrupt = threading.Event()
+
+            adapter.get_conversation.return_value = {"execution_status": "finished"}
+            adapter.search_events.return_value = {"items": []}
+            adapter.get_final_response.return_value = "done"
+
+            def blocking_interrupt(_conv_id):
+                in_interrupt.set()
+                release_interrupt.wait(timeout=3)
+                return {}
+
+            def gated_git_changes_int(_repo):
+                self.assertTrue(in_interrupt.wait(timeout=3))
+                return []
+
+            adapter.interrupt.side_effect = blocking_interrupt
+            adapter.git_changes.side_effect = gated_git_changes_int
+
+            t_int = threading.Thread(target=worker.interrupt_task, args=("wt_barrier_int",))
+            t_int.start()
+            worker.poll_active()
+            release_interrupt.set()
+            t_int.join(timeout=3)
+
+            self.assertNotIn("wt_barrier_int", worker.active_task_ids())
+            cloud.create_final_approval.assert_not_called()
+            patched_states = [
+                call.args[1].get("executionState")
+                for call in cloud.patch_task.call_args_list
+                if isinstance(call.args[1], dict)
+            ]
+            self.assertNotIn("awaiting_review", patched_states)
+            self.assertIn("needs_intervention", patched_states)
+
+        # (c) Non-active send_followup reserves repo lock before network I/O and releases it on error
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_cfg(tmp)
+            cloud = MagicMock()
+            adapter = MagicMock()
+            worker = KernelWorker(cfg, cloud, adapter)
+
+            cloud.get_me.return_value = {"id": "U1"}
+            cloud.get_task.return_value = {
+                "id": "wt_nonactive",
+                "title": "Non-active followup",
+                "agentType": "openhands_coder",
+                "repoPath": tmp,
+                "ohConversationId": "conv-na",
+                "assigneeId": "U1",
+                "creatorId": "U1",
+            }
+            competing_task = {
+                "id": "wt_competing",
+                "title": "Competing",
+                "agentType": "openhands_coder",
+                "repoPath": tmp,
+                "status": "running",
+                "executionState": "queued",
+                "assigneeId": "U1",
+                "creatorId": "U1",
+            }
+
+            in_get_conv = threading.Event()
+            release_get_conv = threading.Event()
+            dispatch_result = []
+
+            def blocking_get_conv(_conv_id):
+                in_get_conv.set()
+                release_get_conv.wait(timeout=3)
+                raise OpenHandsApiError("upstream 500", status=500)
+
+            adapter.get_conversation.side_effect = blocking_get_conv
+
+            def run_nonactive():
+                try:
+                    worker.send_followup("wt_nonactive", "Resume please")
+                except OpenHandsApiError:
+                    pass
+
+            t_na = threading.Thread(target=run_nonactive)
+            t_na.start()
+            self.assertTrue(in_get_conv.wait(timeout=3))
+            # While send_followup is mid-flight, competing dispatch on same repo MUST defer
+            dispatch_result.append(worker.dispatch_one(competing_task))
+            release_get_conv.set()
+            t_na.join(timeout=3)
+
+            self.assertEqual(dispatch_result, [False])
+            # Once failed send_followup cleans up its reservation, competing dispatch succeeds
+            adapter.start_conversation.return_value = {"id": "conv-comp"}
+            self.assertTrue(worker.dispatch_one(competing_task))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -23,8 +23,13 @@ export function classifyTaskRecency(
   const parsed = Date.parse(rawIso);
   if (!Number.isFinite(parsed)) return "earlier";
 
+  const d = new Date(nowMs);
   const todayStart = startOfLocalDay(nowMs);
-  const yesterdayStart = todayStart - 86_400_000;
+  const yesterdayStart = new Date(
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate() - 1,
+  ).getTime();
   if (parsed >= todayStart) return "today";
   if (parsed >= yesterdayStart) return "yesterday";
   return "earlier";

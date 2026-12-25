@@ -364,7 +364,7 @@ export function SettingsView({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {(
                     [
-                      { id: "zh-CN", label: "简体中文", desc: "默认中文工作台" },
+                      { id: "zh-CN", label: "简体中文", desc: t("默认中文工作台", "Simplified Chinese UI") },
                       { id: "en-US", label: "English", desc: "English interface" },
                     ] as const
                   ).map((langOpt) => {
@@ -637,7 +637,8 @@ export function SettingsView({
                       type="button"
                       onClick={() => setShowKey((v) => !v)}
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#989892] hover:text-[#141413]"
-                      aria-label={showKey ? "隐藏密钥" : "显示密钥"}
+                      aria-label={showKey ? t("隐藏密钥", "Hide API key") : t("显示密钥", "Show API key")}
+                      title={showKey ? t("隐藏密钥", "Hide API key") : t("显示密钥", "Show API key")}
                     >
                       {showKey ? (
                         <EyeOff className="w-3.5 h-3.5" />

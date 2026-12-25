@@ -102,6 +102,10 @@ export function CustomChatInput({
   const isComposingRef = useRef(false);
   const historyIndexRef = useRef<number>(-1);
   const unsentDraftRef = useRef<string>("");
+  const prevTaskIdRef = useRef<string>(taskId);
+  const lastInternalDraftRef = useRef<{ taskId: string; value: string } | null>(
+    null,
+  );
 
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -136,19 +140,33 @@ export function CustomChatInput({
   // Restore persisted draft when taskId changes or when store draft is cleared externally
   useEffect(() => {
     const el = chatInputRef.current;
-    if (!el) return;
-    const currentDomText = getTextContent(el);
-    if (currentDomText !== draft) {
-      if (draft.length === 0) {
-        clearTextContent(el);
-        clearEmptyContent(el);
-      } else {
-        el.textContent = draft;
+    if (el) {
+      const currentDomText = getTextContent(el);
+      if (currentDomText !== draft) {
+        if (draft.length === 0) {
+          clearTextContent(el);
+          clearEmptyContent(el);
+        } else {
+          el.textContent = draft;
+        }
       }
     }
     setHasText(draft.trim().length > 0);
-    historyIndexRef.current = -1;
-    unsentDraftRef.current = "";
+
+    const taskChanged = prevTaskIdRef.current !== taskId;
+    prevTaskIdRef.current = taskId;
+
+    const matchedInternalHistory =
+      !taskChanged &&
+      lastInternalDraftRef.current !== null &&
+      lastInternalDraftRef.current.taskId === taskId &&
+      lastInternalDraftRef.current.value === draft;
+    lastInternalDraftRef.current = null;
+
+    if (!matchedInternalHistory) {
+      historyIndexRef.current = -1;
+      unsentDraftRef.current = "";
+    }
   }, [taskId, draft]);
 
   // Reset history navigation when task changes and optionally focus on mount
@@ -228,6 +246,7 @@ export function CustomChatInput({
         el.textContent = value;
       }
       setHasText(value.trim().length > 0);
+      lastInternalDraftRef.current = { taskId, value };
       setDraft(taskId, value);
       focusContentEditableAtEnd(el);
     },

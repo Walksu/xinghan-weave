@@ -57,9 +57,12 @@ export function LoginModal({
       setWaitingBrowser(false);
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "浏览器授权失败，请重试";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : t("浏览器授权失败，请重试", "Browser authorization failed, please retry");
       setWaitingBrowser(false);
-      if (!msg.includes("已取消")) {
+      if (!msg.includes("已取消") && !msg.toLowerCase().includes("cancel")) {
         setError(msg);
       }
     }
@@ -75,7 +78,11 @@ export function LoginModal({
       setPassword("");
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "登录失败，请重试");
+      setError(
+        err instanceof Error
+          ? err.message
+          : t("登录失败，请重试", "Sign-in failed, please retry"),
+      );
     } finally {
       setSubmitting(false);
     }

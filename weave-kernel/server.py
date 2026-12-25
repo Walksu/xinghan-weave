@@ -449,7 +449,12 @@ def make_handler(runtime: KernelRuntime):
                 if not task_id or not message:
                     self._send_json(400, {"success": False, "message": "Missing task_id or message"})
                     return
-                ok = runtime.task_followup(task_id, message, image_urls=image_urls)
+                try:
+                    ok = runtime.task_followup(task_id, message, image_urls=image_urls)
+                except Exception as e:
+                    logger.warning("task_followup failed for %s: %s", task_id, e)
+                    self._send_json(502, {"success": False, "message": str(e)[:400], "data": runtime.status()})
+                    return
                 runtime.wake("followup")
                 self._send_json(200 if ok else 404, {"success": ok, "data": runtime.status()})
                 return
@@ -461,7 +466,12 @@ def make_handler(runtime: KernelRuntime):
             ):
                 if path.startswith(prefix):
                     task_id = urllib.parse.unquote(path[len(prefix):].strip("/"))
-                    ok = runtime.task_action(act, task_id)
+                    try:
+                        ok = runtime.task_action(act, task_id)
+                    except Exception as e:
+                        logger.warning("task_action %s failed for %s: %s", act, task_id, e)
+                        self._send_json(502, {"success": False, "message": str(e)[:400], "data": runtime.status()})
+                        return
                     self._send_json(200 if ok else 404, {"success": ok, "data": runtime.status()})
                     return
 

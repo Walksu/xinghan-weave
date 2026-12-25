@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { localizeDeptName, useI18n } from "../../services/i18n";
 import type {
@@ -42,10 +42,11 @@ export function NewTaskModal({
   const [repoPath, setRepoPath] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
   const { isEn, t } = useI18n();
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       const fallback = defaultAssigneeId || members[0]?.id || "";
       setAssigneeId(fallback);
       setApproverId(fallback);
@@ -54,7 +55,14 @@ export function NewTaskModal({
       }
       setError(null);
     }
+    wasOpenRef.current = open;
   }, [open, defaultAssigneeId, members, departments, deptId]);
+
+  useEffect(() => {
+    if (open && departments.length > 0 && !departments.some((d) => d.id === deptId)) {
+      setDeptId(departments[0].id);
+    }
+  }, [open, departments, deptId]);
 
   const isOpenHandsAgent = agentType === "openhands_coder";
   const trimmedRepo = repoPath.trim();
@@ -115,6 +123,7 @@ export function NewTaskModal({
         <button
           type="button"
           onClick={onClose}
+          aria-label={t("关闭", "Close")}
           className="p-1 rounded-md text-[#989892] hover:text-[#141413] hover:bg-[#F4F4F2]"
         >
           <X className="w-4 h-4" />

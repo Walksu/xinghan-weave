@@ -12,6 +12,7 @@ import {
 } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { Check, Copy } from "lucide-react";
 import { copyToClipboard } from "../../services/externalLauncher";
+import { useI18n } from "../../services/i18n";
 
 /**
  * Ported from OpenHands-main/src/components/features/markdown/markdown-renderer.tsx.
@@ -78,6 +79,7 @@ function useIsDarkMode(): boolean {
 }
 
 function CodeBlock({ language, value }: { language: string; value: string }) {
+  const { t } = useI18n();
   const isDark = useIsDarkMode();
   const [copied, setCopied] = useState(false);
 
@@ -101,12 +103,14 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
           {copied ? (
             <>
               <Check className="w-3 h-3 text-[#15803D] dark:text-[#86EFAC]" />
-              <span className="text-[#15803D] dark:text-[#86EFAC]">Copied</span>
+              <span className="text-[#15803D] dark:text-[#86EFAC]">
+                {t("已复制", "Copied")}
+              </span>
             </>
           ) : (
             <>
               <Copy className="w-3 h-3" />
-              <span>Copy</span>
+              <span>{t("复制", "Copy")}</span>
             </>
           )}
         </button>

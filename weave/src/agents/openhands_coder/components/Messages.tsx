@@ -73,10 +73,17 @@ function StepDisclosureProvider({
   );
 }
 
-const getLastEventId = (events: OpenHandsEvent[]) =>
-  events.length > 0 ? events[events.length - 1]?.id : undefined;
-const getLastEvent = (events: OpenHandsEvent[]) =>
-  events.length > 0 ? events[events.length - 1] : undefined;
+const arraysShallowEqual = (
+  a: readonly OpenHandsEvent[],
+  b: readonly OpenHandsEvent[],
+): boolean => {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+};
 
 export const Messages: React.FC<MessagesProps> = React.memo(
   ({
@@ -340,16 +347,13 @@ export const Messages: React.FC<MessagesProps> = React.memo(
     prevProps.taskId === nextProps.taskId &&
     prevProps.isAgentRunning === nextProps.isAgentRunning &&
     prevProps.currentUserId === nextProps.currentUserId &&
-    prevProps.messages.length === nextProps.messages.length &&
-    prevProps.allEvents.length === nextProps.allEvents.length &&
     prevProps.attributionByEventId === nextProps.attributionByEventId &&
     prevProps.approvalById === nextProps.approvalById &&
     prevProps.sharedComponents === nextProps.sharedComponents &&
-    getLastEventId(prevProps.messages) === getLastEventId(nextProps.messages) &&
-    getLastEventId(prevProps.allEvents) ===
-      getLastEventId(nextProps.allEvents) &&
-    getLastEvent(prevProps.messages) === getLastEvent(nextProps.messages) &&
-    getLastEvent(prevProps.allEvents) === getLastEvent(nextProps.allEvents),
+    prevProps.onApproveApproval === nextProps.onApproveApproval &&
+    prevProps.onRejectApproval === nextProps.onRejectApproval &&
+    arraysShallowEqual(prevProps.messages, nextProps.messages) &&
+    arraysShallowEqual(prevProps.allEvents, nextProps.allEvents),
 );
 
 Messages.displayName = "Messages";

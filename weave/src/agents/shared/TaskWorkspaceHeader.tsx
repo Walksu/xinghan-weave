@@ -44,7 +44,7 @@ const EXECUTION_STATE_META: Record<
   awaiting_review: {
     zh: "待终审放行",
     en: "Awaiting review",
-    cls: "bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]",
+    cls: "bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE] dark:bg-[rgba(109,40,217,0.16)] dark:text-[#C4B5FD] dark:border-[rgba(167,139,250,0.3)]",
   },
   completed: {
     zh: "已完成",

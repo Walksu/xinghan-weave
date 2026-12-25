@@ -1039,3 +1039,449 @@ test("Sidebar defaults recentScope to mine and TaskDetailView renders only weave
   assert.equal(mdSrc.includes('"style"'), false);
   assert.equal(mdSrc.includes('"data:"'), false);
 });
+
+test("computeFeedbackDispatchPlan avoids duplicate requeue + sendFollowup race and handles attachments cleanly", async () => {
+  const {
+    computeFeedbackDispatchPlan,
+    buildFeedbackPromptWithAttachments,
+  } = await loadTsModule("src/hooks/useWeaveStore.ts");
+
+  // 1. Kernel online + existing ohConversationId + idle/awaiting_review -> direct follow-up ONLY (no requeue race)
+  assert.deepEqual(
+    computeFeedbackDispatchPlan({
+      agentType: "openhands_coder",
+      repoPath: "D:\\repo",
+      executionState: "awaiting_review",
+      ohConversationId: "conv-123",
+      isKernelOnline: true,
+    }),
+    { isOpenHandsExec: true, canDirectFollowup: true, shouldRequeue: false },
+  );
+
+  // 2. Kernel online + already queued -> do not double-send via sendFollowup
+  assert.deepEqual(
+    computeFeedbackDispatchPlan({
+      agentType: "openhands_coder",
+      repoPath: "D:\\repo",
+      executionState: "queued",
+      ohConversationId: "conv-123",
+      isKernelOnline: true,
+    }),
+    { isOpenHandsExec: true, canDirectFollowup: false, shouldRequeue: false },
+  );
+
+  // 3. Kernel offline + existing ohConversationId -> requeue for later pickup
+  assert.deepEqual(
+    computeFeedbackDispatchPlan({
+      agentType: "openhands_coder",
+      repoPath: "D:\\repo",
+      executionState: "awaiting_review",
+      ohConversationId: "conv-123",
+      isKernelOnline: false,
+    }),
+    { isOpenHandsExec: true, canDirectFollowup: false, shouldRequeue: true },
+  );
+
+  // 4. Kernel online + no ohConversationId yet + completed -> requeue
+  assert.deepEqual(
+    computeFeedbackDispatchPlan({
+      agentType: "openhands_coder",
+      repoPath: "D:\\repo",
+      executionState: "completed",
+      ohConversationId: null,
+      isKernelOnline: true,
+    }),
+    { isOpenHandsExec: true, canDirectFollowup: false, shouldRequeue: true },
+  );
+
+  // 5. awaiting_intake -> never direct follow-up or requeue
+  assert.deepEqual(
+    computeFeedbackDispatchPlan({
+      agentType: "openhands_coder",
+      repoPath: "D:\\repo",
+      executionState: "awaiting_intake",
+      ohConversationId: "conv-123",
+      isKernelOnline: true,
+    }),
+    { isOpenHandsExec: true, canDirectFollowup: false, shouldRequeue: false },
+  );
+
+  // 6. Manual mode -> neither
+  assert.deepEqual(
+    computeFeedbackDispatchPlan({
+      agentType: "manual",
+      repoPath: "D:\\repo",
+      executionState: "idle",
+      ohConversationId: "conv-123",
+      isKernelOnline: true,
+    }),
+    { isOpenHandsExec: false, canDirectFollowup: false, shouldRequeue: false },
+  );
+
+  // 7. buildFeedbackPromptWithAttachments preserves textSnippet, binary files, and uploadAsFile images
+  const prompt = buildFeedbackPromptWithAttachments("Check these", [
+    { name: "app.ts", type: "text/typescript", size: 42, isImage: false, textSnippet: "const x = 1;" },
+    { name: "dump.bin", type: "application/octet-stream", size: 512, isImage: false },
+    { name: "raw.png", type: "image/png", size: 1024, isImage: true, uploadAsFile: true },
+    { name: "vis.png", type: "image/png", size: 2048, isImage: true, uploadAsFile: false, dataUrl: "data:image/png;base64,AAA=" },
+  ]);
+  assert.ok(prompt.includes("Check these"));
+  assert.ok(prompt.includes("[Attached file: app.ts]"));
+  assert.ok(prompt.includes("const x = 1;"));
+  assert.ok(prompt.includes("[Attached binary file: dump.bin (512 bytes)]"));
+  assert.ok(prompt.includes("[Attached file: raw.png (1024 bytes)]"));
+});
+
+test("useWeaveStore localizes resetSettings and fallback errors, paginates messages, and separates kernel poll effect", () => {
+  const storeSrc = fs.readFileSync(
+    path.join(rootDir, "src/hooks/useWeaveStore.ts"),
+    "utf8",
+  );
+  assert.ok(storeSrc.includes("Restored default settings"));
+  assert.ok(storeSrc.includes("latestMsgReqByTaskRef"));
+  assert.ok(storeSrc.includes("nonSilentMsgLoadingCountRef"));
+  assert.ok(storeSrc.includes("seenCursors"));
+  assert.ok(storeSrc.includes("res.hasMore"));
+  assert.ok(storeSrc.includes("kernelLogPath"));
+  assert.ok(storeSrc.includes("}, [kernelConn?.running, kernelConn?.url]);"));
+});
+
+test("services localize error messages based on active language setting", async () => {
+  const { probeLocalEndpoint } = await loadTsModule("src/services/openhandsProbe.ts");
+  const { kernelClient } = await loadTsModule("src/services/kernelClient.ts");
+  const { authorizedJsonFetch } = await loadTsModule("src/services/wanhuanAuth.ts");
+  const { setAutostartEnabled } = await loadTsModule("src/services/autostart.ts");
+
+  storage.set("xinghan_weave_settings_v1", JSON.stringify({ language: "en-US" }));
+
+  const emptyProbe = await probeLocalEndpoint("");
+  assert.equal(emptyProbe.ok, false);
+  assert.equal(emptyProbe.error, "URL is empty");
+
+  const badProbe = await probeLocalEndpoint("not-a-url");
+  assert.equal(badProbe.ok, false);
+  assert.equal(badProbe.error, "Invalid URL format");
+
+  await assert.rejects(
+    () =>
+      kernelClient.fetchKernelStatus({
+        running: false,
+        url: null,
+        token: "",
+        error: null,
+      }),
+    /Local weave-kernel is not started/,
+  );
+
+  await assert.rejects(
+    () => authorizedJsonFetch("https://122.51.249.16", "/api/weave/tasks"),
+    /Not signed in or session expired/,
+  );
+
+  await assert.rejects(
+    () => setAutostartEnabled(true),
+    /Launch at startup is only supported in the desktop app/,
+  );
+
+  storage.set("xinghan_weave_settings_v1", JSON.stringify({ language: "zh-CN" }));
+  const badProbeZh = await probeLocalEndpoint("not-a-url");
+  assert.equal(badProbeZh.error, "URL 格式无效");
+});
+
+async function loadHookStoreBundle() {
+  const pkgPath = JSON.stringify(path.join(rootDir, "package.json"));
+  const result = await build({
+    stdin: {
+      contents: `
+        export * as React from "react";
+        export { useWeaveStore } from "./src/hooks/useWeaveStore.ts";
+      `,
+      resolveDir: rootDir,
+      loader: "tsx",
+    },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    write: false,
+    banner: {
+      js: `import { createRequire as __weaveCreateRequire } from "node:module"; const require = __weaveCreateRequire(${pkgPath});`,
+    },
+  });
+  const code = result.outputFiles[0].text;
+  const dataUrl = `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+  return import(dataUrl);
+}
+
+function createHookRunner(React, fn) {
+  const internals =
+    React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  const hooks = [];
+  let index = 0;
+
+  const depsChanged = (prev, next) =>
+    !prev ||
+    !next ||
+    prev.length !== next.length ||
+    next.some((d, i) => !Object.is(d, prev[i]));
+
+  const dispatcher = {
+    useState(initial) {
+      const i = index++;
+      if (!(i in hooks)) {
+        hooks[i] = typeof initial === "function" ? initial() : initial;
+      }
+      const setState = (action) => {
+        hooks[i] = typeof action === "function" ? action(hooks[i]) : action;
+      };
+      return [hooks[i], setState];
+    },
+    useRef(initial) {
+      const i = index++;
+      if (!(i in hooks)) {
+        hooks[i] = { current: initial };
+      }
+      return hooks[i];
+    },
+    useMemo(factory, deps) {
+      const i = index++;
+      if (!(i in hooks) || depsChanged(hooks[i].deps, deps)) {
+        hooks[i] = { value: factory(), deps };
+      }
+      return hooks[i].value;
+    },
+    useCallback(cb, deps) {
+      const i = index++;
+      if (!(i in hooks) || depsChanged(hooks[i].deps, deps)) {
+        hooks[i] = { value: cb, deps };
+      }
+      return hooks[i].value;
+    },
+    useEffect() {},
+    useLayoutEffect() {},
+    useContext(ctx) {
+      return ctx._currentValue;
+    },
+    useId() {
+      const i = index++;
+      if (!(i in hooks)) hooks[i] = `:r${i}:`;
+      return hooks[i];
+    },
+  };
+
+  return {
+    render(...args) {
+      const prevH = internals.H;
+      internals.H = dispatcher;
+      index = 0;
+      try {
+        return fn(...args);
+      } finally {
+        internals.H = prevH;
+      }
+    },
+  };
+}
+
+test("useWeaveStore.refreshTaskMessages paginates >500 messages via after_id and isolates isLoadingMessages across session resets", async () => {
+  const { React, useWeaveStore } = await loadHookStoreBundle();
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  const storageMap = new Map();
+
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v)),
+      removeItem: (k) => storageMap.delete(k),
+      clear: () => storageMap.clear(),
+    },
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    crypto: {
+      getRandomValues: (arr) => {
+        for (let i = 0; i < arr.length; i += 1) arr[i] = i + 1;
+        return arr;
+      },
+    },
+  };
+
+  try {
+    const makeMsgs = (startSeq, count, taskId) =>
+      Array.from({ length: count }, (_, idx) => ({
+        id: `wm_${startSeq + idx}`,
+        seqId: startSeq + idx,
+        taskId,
+        role: "tool",
+        senderId: null,
+        senderName: "Tool",
+        content: `Msg ${startSeq + idx}`,
+        metadata: {},
+        time: "12:00",
+      }));
+
+    let resolveSlowSession1;
+    let resolveSlowSession2;
+    const msgQueries = [];
+
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.endsWith("/api/auth/login")) {
+        return new Response(
+          JSON.stringify({ success: true, data: { access_token: "tok_sess" } }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (u.endsWith("/api/weave/me")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              id: "U1",
+              user_pk: 1,
+              email: "u1@test.com",
+              name: "Alice",
+              short_name: "A",
+              employee_no: null,
+              department: "集团总部",
+              position_title: "内部成员",
+              avatar_url: null,
+              is_verified: true,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (u.endsWith("/api/weave/members")) {
+        return new Response(JSON.stringify({ success: true, data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (u.includes("/api/weave/sync")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              fullSync: true,
+              serverCursor: "c1",
+              tasks: [],
+              approvals: [],
+              deletedTaskIds: [],
+              deletedApprovalIds: [],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (u.endsWith("/api/weave/dept-plugins")) {
+        return new Response(
+          JSON.stringify({ success: true, data: { items: [], canManage: false } }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (u.includes("/api/weave/tasks/wt_page/messages")) {
+        msgQueries.push(u);
+        const parsed = new URL(u);
+        const afterId = parsed.searchParams.get("after_id");
+        if (!afterId) {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              data: { items: makeMsgs(1, 500, "wt_page"), lastId: 500, hasMore: true },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: { items: makeMsgs(501, 2, "wt_page"), lastId: 502, hasMore: false },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (u.includes("/api/weave/tasks/wt_s1/messages")) {
+        return await new Promise((resolve) => {
+          resolveSlowSession1 = () =>
+            resolve(
+              new Response(
+                JSON.stringify({
+                  success: true,
+                  data: { items: makeMsgs(1, 1, "wt_s1"), lastId: 1, hasMore: false },
+                }),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              ),
+            );
+        });
+      }
+      if (u.includes("/api/weave/tasks/wt_s2/messages")) {
+        return await new Promise((resolve) => {
+          resolveSlowSession2 = () =>
+            resolve(
+              new Response(
+                JSON.stringify({
+                  success: true,
+                  data: { items: makeMsgs(1, 1, "wt_s2"), lastId: 1, hasMore: false },
+                }),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              ),
+            );
+        });
+      }
+      return new Response(JSON.stringify({ success: true, data: {} }), { status: 200 });
+    };
+
+    const runner = createHookRunner(React, () => useWeaveStore());
+    let store = runner.render();
+    await store.loginWanhuan("u1@test.com", "pass");
+    store = runner.render();
+
+    // (a) Multi-page cursor pagination collects all 502 messages
+    await store.refreshTaskMessages("https://122.51.249.16", "wt_page");
+    store = runner.render();
+    assert.equal(store.messagesByTask.wt_page?.length, 502);
+    assert.equal(store.messagesByTask.wt_page?.[501]?.id, "wm_502");
+    assert.equal(msgQueries.length, 2);
+    assert.ok(msgQueries[1].includes("after_id=500"));
+    assert.equal(store.isLoadingMessages, false);
+
+    // (b) Cross-session resetSessionState + re-login isLoadingMessages isolation
+    const p1 = store.refreshTaskMessages("https://122.51.249.16", "wt_s1");
+    store = runner.render();
+    assert.equal(store.isLoadingMessages, true);
+
+    store.logoutWanhuan();
+    store = runner.render();
+    assert.equal(store.isLoadingMessages, false);
+
+    await store.loginWanhuan("u1@test.com", "pass");
+    store = runner.render();
+
+    const p2 = store.refreshTaskMessages("https://122.51.249.16", "wt_s2");
+    store = runner.render();
+    assert.equal(store.isLoadingMessages, true);
+
+    // Stale Session 1 request finishes while Session 2's request is still in-flight
+    resolveSlowSession1();
+    await p1;
+    store = runner.render();
+    assert.equal(
+      store.isLoadingMessages,
+      true,
+      "Stale pre-logout request must not clear Session 2 isLoadingMessages",
+    );
+    assert.equal(store.messagesByTask.wt_s1, undefined);
+
+    // Session 2 request finishes -> clears isLoadingMessages and writes wt_s2
+    resolveSlowSession2();
+    await p2;
+    store = runner.render();
+    assert.equal(store.isLoadingMessages, false);
+    assert.equal(store.messagesByTask.wt_s2?.length, 1);
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.fetch = prevFetch;
+  }
+});

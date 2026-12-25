@@ -178,7 +178,8 @@ def extract_messages_from_events(
         # 1. Error events
         if kind in ("AgentErrorEvent", "ConversationErrorEvent", "ServerErrorEvent"):
             err = ev.get("error") or ev.get("detail") or ev.get("message") or "Agent error"
-            code = ev.get("code") or ev.get("tool_name") or ""
+            tool_name = str(ev.get("tool_name") or "").strip()
+            code = ev.get("code") or tool_name or ""
             content = f"[{code}] {err}" if code else str(err)
             if not content.strip():
                 content = f"[{kind}] Agent error"
@@ -186,6 +187,7 @@ def extract_messages_from_events(
                 "kind": "error",
                 "level": "error",
                 "eventKind": kind,
+                **({"tool": tool_name[:64]} if tool_name else {}),
                 **({"code": str(code)[:64]} if code else {}),
                 **_common_event_metadata(ev),
             }
