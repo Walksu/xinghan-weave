@@ -195,13 +195,19 @@ export function SettingsView({
     const result = await checkBackendHealth(draft.wanhuanApiBaseUrl);
     setTestingWanhuan(false);
     if (result.ok) {
-      const text = `连接正常${result.status ? `（${result.status}）` : ""}`;
+      const text = t(
+        `连接正常${result.status ? `（${result.status}）` : ""}`,
+        `Connected${result.status ? ` (${result.status})` : ""}`,
+      );
       setWanhuanHealthMsg({ ok: true, text });
-      onNotify(`万寰 / 星瀚后端 ${text}`);
+      onNotify(t(`万寰 / 星瀚后端 ${text}`, `Wanhuan / Xinghan backend ${text}`));
     } else {
-      const text = `连接失败：${result.error || "未知错误"}`;
+      const text = t(
+        `连接失败：${result.error || "未知错误"}`,
+        `Connection failed: ${result.error || "Unknown error"}`,
+      );
       setWanhuanHealthMsg({ ok: false, text });
-      onNotify(`万寰 / 星瀚后端${text}`);
+      onNotify(t(`万寰 / 星瀚后端${text}`, `Wanhuan / Xinghan backend ${text}`));
     }
   };
 
@@ -259,7 +265,7 @@ export function SettingsView({
                   onClick={() => setActiveTab(tab.id)}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] transition ${
                     active
-                      ? "bg-white text-[#141413] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.04)] border border-[#E5E5E1]"
+                      ? "bg-white text-[#141413] font-medium shadow-subtle border border-[#E5E5E1]"
                       : "text-[#686864] hover:text-[#141413] border border-transparent"
                   }`}
                 >
@@ -725,7 +731,7 @@ export function SettingsView({
                             : kernelStatus?.engineStarting
                               ? "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]"
                               : kernelStatus?.kernelOnline
-                                ? "bg-[#F0FDFA] text-[#0F766E] border-[#99F6E4]"
+                                ? "bg-[#F0FDFA] text-[#0F766E] border-[#99F6E4] dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800/50"
                                 : kernelError
                                   ? "bg-[#FEF2F2] text-[#B42318] border-[#FECACA]"
                                   : "bg-[#F4F4F2] text-[#686864] border-[#E5E5E1]"
@@ -818,20 +824,26 @@ export function SettingsView({
               <div className="codex-card p-5 space-y-4">
                 <div>
                   <h2 className="text-[13px] font-semibold text-[#141413]">
-                    OpenHands 编码引擎适配
+                    {t("OpenHands 编码引擎适配", "OpenHands Coding Engine Adapter")}
                   </h2>
                   <p className="text-[12px] text-[#686864] mt-0.5">
-                    通过 HTTP / WebSocket 调度未改动的 OpenHands 实例，不侵入其源码
+                    {t(
+                      "通过 HTTP / WebSocket 调度未改动的 OpenHands 实例，不侵入其源码",
+                      "Dispatches unmodified OpenHands instances over HTTP / WebSocket",
+                    )}
                   </p>
                 </div>
 
               <label className="flex items-center justify-between rounded-lg border border-[#E8E8E5] bg-[#FAFAF9] px-3.5 py-2.5 cursor-pointer">
                 <div>
                   <div className="text-[12px] font-medium text-[#141413]">
-                    自动发现动态空闲端口
+                    {t("自动发现动态空闲端口", "Auto-discover dynamic free port")}
                   </div>
                   <div className="text-[11px] text-[#686864]">
-                    避免 Windows Hyper-V/WinNAT 保留 8000 端口导致的冲突
+                    {t(
+                      "避免 Windows Hyper-V/WinNAT 保留 8000 端口导致的冲突",
+                      "Avoids port 8000 conflicts reserved by Windows Hyper-V/WinNAT",
+                    )}
                   </div>
                 </div>
                 <input
@@ -883,7 +895,10 @@ export function SettingsView({
 
               <div>
                 <label className="block text-[12px] font-medium text-[#3F3F3C] mb-1">
-                  本地 SDK 源码路径（OH_AGENT_SERVER_LOCAL_PATH）
+                  {t(
+                    "本地 SDK 源码路径（OH_AGENT_SERVER_LOCAL_PATH）",
+                    "Local SDK Source Path (OH_AGENT_SERVER_LOCAL_PATH)",
+                  )}
                 </label>
                 <input
                   type="text"
@@ -896,10 +911,13 @@ export function SettingsView({
               <label className="flex items-center justify-between rounded-lg border border-[#E8E8E5] bg-[#FAFAF9] px-3.5 py-2.5 cursor-pointer">
                 <div>
                   <div className="text-[12px] font-medium text-[#141413]">
-                    同仓库并发互斥锁
+                    {t("同仓库并发互斥锁", "Per-repository concurrency lock")}
                   </div>
                   <div className="text-[11px] text-[#686864]">
-                    同一时间对同一 Git 仓库只执行 1 个编码任务，防止文件覆盖
+                    {t(
+                      "同一时间对同一 Git 仓库只执行 1 个编码任务，防止文件覆盖",
+                      "Runs at most 1 coding task per Git repository at a time to prevent file conflicts",
+                    )}
                   </div>
                 </div>
                 <input
@@ -991,7 +1009,7 @@ export function SettingsView({
                         <span className="text-[13px] font-medium text-[#141413]">
                           {t("OpenHands 编码 Agent", "OpenHands Coding Agent")}
                         </span>
-                        <span className="text-[10.5px] font-mono-code px-1.5 py-0.5 rounded bg-[#F7F7F5] border border-[#E5E5E1] text-[#686864]">
+                        <span className="text-[10.5px] font-mono-code px-1.5 py-0.5 rounded-sm bg-[#F7F7F5] border border-[#E5E5E1] text-[#686864]">
                           openhands_coder
                         </span>
                       </div>
@@ -1013,7 +1031,7 @@ export function SettingsView({
                         <span className="text-[13px] font-medium text-[#141413]">
                           {t("仅人工协作（不调自动 Agent）", "Manual Collaboration (No Agent)")}
                         </span>
-                        <span className="text-[10.5px] font-mono-code px-1.5 py-0.5 rounded bg-[#F7F7F5] border border-[#E5E5E1] text-[#686864]">
+                        <span className="text-[10.5px] font-mono-code px-1.5 py-0.5 rounded-sm bg-[#F7F7F5] border border-[#E5E5E1] text-[#686864]">
                           manual
                         </span>
                       </div>

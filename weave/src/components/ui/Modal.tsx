@@ -17,13 +17,15 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/25 backdrop-blur-[1px] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 bg-black/25 dark:bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className={`bg-white border border-[#E5E5E1] rounded-2xl ${maxWidthClass} w-full p-5 shadow-lg`}
+        className={`bg-white dark:bg-[var(--bg-elevated)] border border-[#E5E5E1] rounded-2xl ${maxWidthClass} w-full p-5 shadow-modal`}
       >
         {children}
       </div>

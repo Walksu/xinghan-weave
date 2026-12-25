@@ -1,8 +1,102 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@import "tw-animate-css";
 
+/* Selective HeroUI v3 styles: avoid importing @heroui/styles/themes/default so WEAVE's warm-paper tokens stay authoritative. */
+@import "@heroui/styles/base/base.css" layer(base);
+@import "@heroui/styles/components/tooltip.css" layer(components);
+@import "@heroui/styles/components/popover.css" layer(components);
+@import "@heroui/styles/components/spinner.css" layer(components);
+@import "@heroui/styles/utilities";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans:
+    "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-mono:
+    "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    monospace;
+
+  --shadow-subtle: 0 1px 2px 0 rgba(16, 24, 40, 0.04);
+  --shadow-card:
+    0 1px 3px 0 rgba(16, 24, 40, 0.05), 0 1px 2px -1px rgba(16, 24, 40, 0.03);
+  --shadow-modal:
+    0 12px 32px -4px rgba(16, 24, 40, 0.12),
+    0 4px 8px -2px rgba(16, 24, 40, 0.04);
+
+  --radius-pill: 100px;
+  --radius-composer: 15px;
+  --radius-file-action: 7px;
+
+  --text-2xs: 11px;
+  --text-3xs: 10px;
+
+  --ease-smooth: ease;
+  --ease-out: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --animate-spin-fast: spin 0.75s linear infinite;
+  --animate-chat-status-pulse: pulse 1.2s ease-in-out infinite;
+
+  /* Semantic OpenHands + WEAVE tokens */
+  --color-canvas-base: var(--oh-color-base);
+  --color-surface: var(--oh-surface);
+  --color-surface-raised: var(--oh-surface-raised);
+  --color-surface-deep: var(--oh-surface-deep);
+  --color-foreground: var(--oh-foreground);
+  --color-muted: var(--oh-muted);
+  --color-tertiary: var(--oh-color-tertiary);
+  --color-content: var(--oh-color-content);
+  --color-content-2: var(--oh-color-content-2);
+  --color-text-secondary: var(--oh-text-secondary);
+  --color-text-tertiary: var(--oh-text-tertiary);
+  --color-text-dim: var(--oh-text-dim);
+  --color-text-subtle: var(--oh-text-subtle);
+  --color-border: var(--oh-border);
+  --color-border-subtle: var(--oh-border-subtle);
+  --color-border-input: var(--oh-border-input);
+  --color-divider: var(--oh-divider);
+  --color-focus: var(--oh-focus);
+  --color-interactive-hover: var(--oh-interactive-hover);
+  --color-interactive-hover-low: var(--oh-interactive-hover-low);
+  --color-interactive-active: var(--oh-interactive-active);
+  --color-interactive-selected: var(--oh-interactive-selected);
+  --color-status-success: var(--oh-status-success);
+  --color-status-error: var(--oh-status-error);
+  --color-success: var(--oh-success);
+  --color-danger: var(--oh-danger);
+  --color-danger-foreground: var(--oh-danger-foreground);
+  --color-warning: var(--oh-warning);
+  --color-on-warning: var(--oh-warning-foreground);
+  --color-info: var(--oh-info);
+  --color-planning-accent: #597ff4;
+  --color-accent: var(--oh-accent);
+  --color-on-accent: var(--oh-accent-foreground);
+  --color-link: var(--oh-link);
+  --color-primary: var(--oh-color-primary);
+  --color-on-primary: var(--oh-color-base);
+  --color-contrast: var(--oh-contrast);
+  --color-contrast-foreground: var(--oh-contrast-foreground);
+  --color-overlay: var(--overlay);
+  --color-overlay-foreground: var(--overlay-foreground);
+  --color-background: var(--background);
+  --color-default: var(--default);
+  --color-default-foreground: var(--default-foreground);
+  --shadow-overlay: var(--overlay-shadow);
+
+  --color-success-soft: var(--oh-success-soft);
+  --color-success-soft-foreground: var(--oh-success-soft-foreground);
+  --color-warning-soft: var(--oh-warning-soft);
+  --color-warning-soft-foreground: var(--oh-warning-soft-foreground);
+  --color-danger-soft: var(--oh-danger-soft);
+  --color-danger-soft-foreground: var(--oh-danger-soft-foreground);
+  --color-info-soft: var(--oh-info-soft);
+  --color-info-soft-foreground: var(--oh-info-soft-foreground);
+}
+
+/* Light Warm-Paper Palette (default) */
 :root {
+  color-scheme: light;
   --bg-sidebar: #F9F9F8;
   --bg-main: #FFFFFF;
   --bg-elevated: #FFFFFF;
@@ -16,9 +110,100 @@
   --ink-muted: #989892;
   --scroll-thumb: #E2E2DE;
   --scroll-thumb-hover: #C9C9C3;
+
+  --oh-color-primary: #141413;
+  --oh-color-base: #FFFFFF;
+  --oh-color-base-secondary: #F9F9F8;
+  --oh-background: #FFFFFF;
+  --oh-foreground: #141413;
+  --oh-contrast: #141413;
+  --oh-contrast-foreground: #FFFFFF;
+  --oh-surface: #FFFFFF;
+  --oh-surface-raised: #F9F9F8;
+  --oh-surface-deep: #F4F4F2;
+  --oh-overlay: #FFFFFF;
+  --oh-overlay-foreground: #141413;
+  --oh-overlay-shadow:
+    0 8px 24px -4px rgba(16, 24, 40, 0.10),
+    0 2px 6px -1px rgba(16, 24, 40, 0.05),
+    0 0 0 1px rgba(20, 20, 19, 0.06);
+  --oh-color-tertiary: #F4F4F2;
+  --oh-color-content: #3F3F3C;
+  --oh-color-content-2: #141413;
+  --oh-muted: #686864;
+  --oh-text-secondary: #52524E;
+  --oh-text-tertiary: #686864;
+  --oh-text-dim: #989892;
+  --oh-text-subtle: #989892;
+  --oh-interactive-hover: #EFEFED;
+  --oh-interactive-hover-low: #F4F4F2;
+  --oh-interactive-active: #ECECE9;
+  --oh-interactive-selected: #E8E8E5;
+  --oh-default: #F4F4F2;
+  --oh-default-foreground: #141413;
+  --oh-accent: #141413;
+  --oh-accent-foreground: #FFFFFF;
+  --oh-border: #E8E8E5;
+  --oh-border-input: #DFDFDB;
+  --oh-border-subtle: #EFEFED;
+  --oh-divider: #EFEFED;
+  --oh-focus: #141413;
+  --oh-status-success: #15803D;
+  --oh-status-error: #B42318;
+  --oh-success: #15803D;
+  --oh-danger: #B42318;
+  --oh-danger-foreground: #FFFFFF;
+  --oh-warning: #B45309;
+  --oh-warning-foreground: #FFFFFF;
+  --oh-info: #1D4ED8;
+  --oh-link: #141413;
+  --oh-scrollbar: #E2E2DE;
+  --oh-scrollbar-hover: #C9C9C3;
+
+  --oh-success-soft: #ECFDF3;
+  --oh-success-soft-foreground: #15803D;
+  --oh-warning-soft: #FFFBEB;
+  --oh-warning-soft-foreground: #B45309;
+  --oh-danger-soft: #FEF2F2;
+  --oh-danger-soft-foreground: #B42318;
+  --oh-info-soft: #EFF6FF;
+  --oh-info-soft-foreground: #1D4ED8;
+
+  /* HeroUI slot variables */
+  --background: var(--oh-background);
+  --foreground: var(--oh-foreground);
+  --surface: var(--oh-surface);
+  --surface-raised: var(--oh-surface-raised);
+  --surface-deep: var(--oh-surface-deep);
+  --overlay: var(--oh-overlay);
+  --overlay-foreground: var(--oh-overlay-foreground);
+  --overlay-shadow: var(--oh-overlay-shadow);
+  --default: var(--oh-default);
+  --default-foreground: var(--oh-default-foreground);
+  --muted: var(--oh-muted);
+  --border: var(--oh-border);
+  --accent: var(--oh-accent);
+  --accent-foreground: var(--oh-accent-foreground);
+  --success: var(--oh-success);
+  --warning: var(--oh-warning);
+  --danger: var(--oh-danger);
+  --focus: var(--oh-focus);
+  --radius: 8px;
+  --field-radius: 8px;
+  --disabled-opacity: 0.5;
+  --ring-offset-width: 2px;
+  --cursor-interactive: pointer;
+  --cursor-disabled: not-allowed;
+  --scrollbar-thumb: var(--oh-scrollbar);
+  --scrollbar-track: transparent;
+  --scrollbar-gutter: auto;
+  --scrollbar-width: thin;
+  --scrollbar-color: var(--oh-scrollbar) transparent;
 }
 
+/* Dark Warm-Paper Palette */
 html.dark {
+  color-scheme: dark;
   --bg-sidebar: #161615;
   --bg-main: #1C1C1B;
   --bg-elevated: #222220;
@@ -32,7 +217,63 @@ html.dark {
   --ink-muted: #76766F;
   --scroll-thumb: #383834;
   --scroll-thumb-hover: #4A4A44;
-  color-scheme: dark;
+
+  --oh-color-primary: #F1F1EE;
+  --oh-color-base: #1C1C1B;
+  --oh-color-base-secondary: #161615;
+  --oh-background: #1C1C1B;
+  --oh-foreground: #F1F1EE;
+  --oh-contrast: #F1F1EE;
+  --oh-contrast-foreground: #141413;
+  --oh-surface: #222220;
+  --oh-surface-raised: #262624;
+  --oh-surface-deep: #161615;
+  --oh-overlay: #242422;
+  --oh-overlay-foreground: #F1F1EE;
+  --oh-overlay-shadow:
+    0 12px 28px -4px rgba(0, 0, 0, 0.45),
+    0 0 0 1px #3F3F3A;
+  --oh-color-tertiary: #262624;
+  --oh-color-content: #D2D2CC;
+  --oh-color-content-2: #F1F1EE;
+  --oh-muted: #A4A49D;
+  --oh-text-secondary: #D2D2CC;
+  --oh-text-tertiary: #A4A49D;
+  --oh-text-dim: #76766F;
+  --oh-text-subtle: #76766F;
+  --oh-interactive-hover: #2C2C29;
+  --oh-interactive-hover-low: #262624;
+  --oh-interactive-active: #30302C;
+  --oh-interactive-selected: #383834;
+  --oh-default: #262624;
+  --oh-default-foreground: #F1F1EE;
+  --oh-accent: #EEEEEA;
+  --oh-accent-foreground: #141413;
+  --oh-border: #2E2E2A;
+  --oh-border-input: #3F3F3A;
+  --oh-border-subtle: #2E2E2A;
+  --oh-divider: #2E2E2A;
+  --oh-focus: #EEEEEA;
+  --oh-status-success: #4ADE80;
+  --oh-status-error: #F87171;
+  --oh-success: #86EFAC;
+  --oh-danger: #FCA5A5;
+  --oh-danger-foreground: #1C1C1B;
+  --oh-warning: #FCD34D;
+  --oh-warning-foreground: #1C1C1B;
+  --oh-info: #93C5FD;
+  --oh-link: #F1F1EE;
+  --oh-scrollbar: #383834;
+  --oh-scrollbar-hover: #4A4A44;
+
+  --oh-success-soft: rgba(22, 163, 74, 0.14);
+  --oh-success-soft-foreground: #86EFAC;
+  --oh-warning-soft: rgba(217, 119, 6, 0.14);
+  --oh-warning-soft-foreground: #FCD34D;
+  --oh-danger-soft: rgba(239, 68, 68, 0.14);
+  --oh-danger-soft-foreground: #FCA5A5;
+  --oh-info-soft: rgba(59, 130, 246, 0.15);
+  --oh-info-soft-foreground: #93C5FD;
 }
 
 @layer base {
@@ -51,6 +292,11 @@ html.dark {
     font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
   }
 }
 
@@ -169,6 +415,110 @@ html.dark .diff-del {
 }
 
 /* ============================================================
+ * OpenHands Chat & Composer Utilities
+ * ============================================================ */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 3px;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  opacity: 0;
+}
+.custom-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: var(--oh-scrollbar);
+  opacity: 1;
+}
+.custom-scrollbar:hover::-webkit-scrollbar-thumb:hover {
+  background: var(--oh-scrollbar-hover);
+}
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.custom-scrollbar:hover {
+  scrollbar-color: var(--oh-scrollbar) transparent;
+}
+
+.chat-input:empty:before {
+  content: attr(data-placeholder);
+  color: var(--ink-muted);
+  pointer-events: none;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.chat-input:focus {
+  outline: none;
+}
+.chat-input {
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.drag-over {
+  backdrop-filter: blur(2px);
+  background: color-mix(in srgb, var(--bg-main) 80%, transparent);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 15px;
+  height: 100%;
+  left: 0;
+  position: absolute;
+  top: 0;
+  width: 100%;
+  z-index: 100;
+}
+.drag-over-content-wrapper {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  justify-content: center;
+  left: 0;
+  position: absolute;
+  width: 100%;
+  z-index: 100;
+  gap: 0.5rem;
+}
+.drag-over-ui-content {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--ink-primary);
+}
+
+code .token {
+  display: inline;
+  position: static;
+}
+
+@keyframes stream-word-fade {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.stream-word-fade {
+  animation: stream-word-fade 280ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stream-word-fade {
+    animation: none;
+  }
+}
+
+/* ============================================================
  * Warm Dark Theme semantic mapping for Tailwind utility tokens
  * ============================================================ */
 html.dark .bg-white {
@@ -252,7 +602,7 @@ html.dark .focus\:border-\[\#141413\]:focus {
 html.dark .hover\:border-\[\#CFCFC9\]:hover {
   border-color: #4D4D47;
 }
-html.dark .divide-\[\#EFEFED\] > :not([hidden]) ~ :not([hidden]) {
+html.dark .divide-\[\#EFEFED\] > :not(:last-child) {
   border-color: var(--border-hairline);
 }
 

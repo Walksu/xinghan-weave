@@ -97,7 +97,7 @@ export function OpenHandsModal({
     : status?.engineStarting
       ? "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]"
       : status?.kernelOnline
-        ? "bg-[#F0FDFA] text-[#0F766E] border-[#99F6E4]"
+        ? "bg-[#F0FDFA] text-[#0F766E] border-[#99F6E4] dark:bg-[#0F766E]/15 dark:text-[#5EEAD4] dark:border-[#14B8A6]/30"
         : displayError
           ? "bg-[#FEF2F2] text-[#B42318] border-[#FECACA]"
           : "bg-[#F4F4F2] text-[#686864] border-[#E5E5E1]";

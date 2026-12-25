@@ -9,6 +9,7 @@ export function resolveIsDark(mode: ThemeMode): boolean {
 
 export function applyTheme(mode: ThemeMode): boolean {
   const isDark = resolveIsDark(mode);
+  if (typeof document === "undefined") return isDark;
   const root = document.documentElement;
   root.classList.toggle("dark", isDark);
   root.dataset.theme = isDark ? "dark" : "light";

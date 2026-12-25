@@ -1358,6 +1358,371 @@ class KernelTestCase(unittest.TestCase):
             self.assertEqual(diff_meta["kind"], "code_patch")
             self.assertTrue(diff_meta["files"])
 
+    def test_extract_messages_enriched_metadata_and_non_empty_content_guard(self):
+        long_text = "A" * 9500
+        events = [
+            {
+                "id": "ev-think",
+                "timestamp": "2026-12-25T10:00:00Z",
+                "kind": "ActionEvent",
+                "source": "agent",
+                "tool_name": "think",
+                "tool_call_id": "tc-think",
+                "action": {"kind": "ThinkAction", "thought": "Need to inspect tests first."},
+            },
+            {
+                "id": "ev-think-empty",
+                "timestamp": "2026-12-25T10:00:01Z",
+                "kind": "ActionEvent",
+                "source": "agent",
+                "tool_name": "think",
+                "tool_call_id": "tc-think-2",
+                "action": {"kind": "ThinkAction", "thought": ""},
+            },
+            {
+                "id": "ev-fe-act",
+                "timestamp": "2026-12-25T10:00:02Z",
+                "kind": "ActionEvent",
+                "source": "agent",
+                "tool_name": "file_editor",
+                "tool_call_id": "tc-fe",
+                "reasoning_content": "Editing target module",
+                "thinking_blocks": [{"type": "thinking", "thinking": "step 1", "signature": "sig1"}],
+                "security_risk": "LOW",
+                "action": {
+                    "kind": "FileEditorAction",
+                    "command": "str_replace",
+                    "path": "src/app.py",
+                    "view_range": [1, 50],
+                    "old_str": long_text,
+                    "new_str": long_text,
+                    "file_text": long_text,
+                },
+            },
+            {
+                "id": "ev-fe-obs-empty",
+                "timestamp": "2026-12-25T10:00:03Z",
+                "kind": "ObservationEvent",
+                "source": "environment",
+                "tool_name": "str_replace_editor",
+                "tool_call_id": "tc-fe",
+                "action_id": "ev-fe-act",
+                "observation": {
+                    "kind": "StrReplaceEditorObservation",
+                    "command": "str_replace",
+                    "path": "src/app.py",
+                    "output": "",
+                    "content": [],
+                    "prev_exist": True,
+                    "old_content": long_text,
+                    "new_content": long_text,
+                    "error": None,
+                },
+            },
+            {
+                "id": "ev-grep-obs",
+                "timestamp": "2026-12-25T10:00:04Z",
+                "kind": "ObservationEvent",
+                "source": "environment",
+                "tool_name": "grep",
+                "tool_call_id": "tc-grep",
+                "action_id": "ev-grep-act",
+                "observation": {
+                    "kind": "GrepObservation",
+                    "content": [],
+                    "is_error": False,
+                    "pattern": "TODO",
+                    "include_pattern": "*.py",
+                    "search_path": "src",
+                    "matches": [f"src/file_{i}.py" for i in range(120)],
+                    "truncated": True,
+                },
+            },
+            {
+                "id": "ev-glob-obs",
+                "timestamp": "2026-12-25T10:00:05Z",
+                "kind": "ObservationEvent",
+                "source": "environment",
+                "tool_name": "glob",
+                "tool_call_id": "tc-glob",
+                "action_id": "ev-glob-act",
+                "observation": {
+                    "kind": "GlobObservation",
+                    "content": [{"type": "text", "text": "Found 2 files"}],
+                    "is_error": False,
+                    "pattern": "**/*.py",
+                    "search_path": ".",
+                    "files": ["a.py", "b.py"],
+                    "truncated": False,
+                },
+            },
+            {
+                "id": "ev-tt-obs",
+                "timestamp": "2026-12-25T10:00:06Z",
+                "kind": "ObservationEvent",
+                "source": "environment",
+                "tool_name": "task_tracker",
+                "tool_call_id": "tc-tt",
+                "action_id": "ev-tt-act",
+                "observation": {
+                    "kind": "TaskTrackerObservation",
+                    "command": "plan",
+                    "content": "",
+                    "task_list": [{"id": "1", "title": "Fix bug", "status": "in_progress", "notes": "wip"}],
+                },
+            },
+            {
+                "id": "ev-bash-timeout",
+                "timestamp": "2026-12-25T10:00:07Z",
+                "kind": "ObservationEvent",
+                "source": "environment",
+                "tool_name": "terminal",
+                "tool_call_id": "tc-bash",
+                "action_id": "ev-bash-act",
+                "observation": {
+                    "kind": "TerminalObservation",
+                    "command": "sleep 60",
+                    "content": [],
+                    "exit_code": -1,
+                    "is_error": False,
+                    "timeout": True,
+                },
+            },
+            {
+                "id": "ev-reject",
+                "timestamp": "2026-12-25T10:00:08Z",
+                "kind": "UserRejectObservation",
+                "source": "environment",
+                "tool_name": "terminal",
+                "tool_call_id": "tc-rej",
+                "action_id": "ev-act-rej",
+                "rejection_reason": "Unsafe command blocked",
+            },
+            {
+                "id": "ev-reject-empty",
+                "timestamp": "2026-12-25T10:00:09Z",
+                "kind": "UserRejectObservation",
+                "source": "environment",
+                "tool_name": "file_editor",
+                "tool_call_id": "tc-rej-2",
+                "action_id": "ev-act-rej-2",
+                "rejection_reason": "",
+            },
+        ]
+
+        mapped = extract_messages_from_events("conv-rich-1", events)
+        self.assertEqual(len(mapped), 10)
+        # CRITICAL EMPTY_CONTENT invariant: every emitted message has non-empty content
+        for m in mapped:
+            self.assertEqual(m["role"], "tool")
+            self.assertTrue(m["content"].strip(), f"Empty content on {m}")
+
+        # 1. ThinkAction
+        think_msg = mapped[0]
+        self.assertEqual(think_msg["metadata"]["kind"], "think")
+        self.assertEqual(think_msg["metadata"]["actionKind"], "ThinkAction")
+        self.assertEqual(think_msg["metadata"]["thought"], "Need to inspect tests first.")
+        self.assertEqual(think_msg["metadata"]["eventId"], "ev-think")
+        self.assertEqual(think_msg["metadata"]["timestamp"], "2026-12-25T10:00:00Z")
+
+        # 2. FileEditorAction enriched metadata & 8000-char caps
+        fe_act = mapped[2]["metadata"]
+        self.assertEqual(fe_act["eventId"], "ev-fe-act")
+        self.assertEqual(fe_act["toolCallId"], "tc-fe")
+        self.assertEqual(fe_act["actionKind"], "FileEditorAction")
+        self.assertEqual(fe_act["reasoningContent"], "Editing target module")
+        self.assertEqual(fe_act["securityRisk"], "LOW")
+        self.assertEqual(fe_act["viewRange"], [1, 50])
+        self.assertEqual(len(fe_act["oldStr"]), 8000)
+        self.assertEqual(len(fe_act["newStr"]), 8000)
+        self.assertEqual(len(fe_act["fileText"]), 8000)
+        self.assertEqual(len(fe_act["thinkingBlocks"]), 1)
+
+        # 3. StrReplaceEditorObservation empty output fallback & 8000-char caps
+        fe_obs = mapped[3]["metadata"]
+        self.assertEqual(fe_obs["actionId"], "ev-fe-act")
+        self.assertEqual(fe_obs["observationKind"], "StrReplaceEditorObservation")
+        self.assertEqual(fe_obs["command"], "str_replace")
+        self.assertEqual(fe_obs["path"], "src/app.py")
+        self.assertTrue(fe_obs["prevExist"])
+        self.assertEqual(len(fe_obs["oldContent"]), 8000)
+        self.assertEqual(len(fe_obs["newContent"]), 8000)
+
+        # 4. GrepObservation & GlobObservation
+        grep_meta = mapped[4]["metadata"]
+        self.assertEqual(grep_meta["pattern"], "TODO")
+        self.assertEqual(grep_meta["includePattern"], "*.py")
+        self.assertEqual(grep_meta["searchPath"], "src")
+        self.assertEqual(len(grep_meta["matches"]), 100)
+        self.assertTrue(grep_meta["truncated"])
+
+        glob_meta = mapped[5]["metadata"]
+        self.assertEqual(glob_meta["files"], ["a.py", "b.py"])
+        self.assertFalse(glob_meta["truncated"])
+
+        # 5. TaskTrackerObservation
+        tt_meta = mapped[6]["metadata"]
+        self.assertEqual(tt_meta["command"], "plan")
+        self.assertEqual(tt_meta["taskList"][0]["title"], "Fix bug")
+
+        # 6. TerminalObservation timeout
+        bash_meta = mapped[7]["metadata"]
+        self.assertEqual(bash_meta["command"], "sleep 60")
+        self.assertEqual(bash_meta["exitCode"], -1)
+        self.assertTrue(bash_meta["timeout"])
+
+        # 7. UserRejectObservation
+        rej_meta = mapped[8]["metadata"]
+        self.assertEqual(rej_meta["kind"], "user_reject")
+        self.assertEqual(rej_meta["tool"], "terminal")
+        self.assertEqual(rej_meta["toolCallId"], "tc-rej")
+        self.assertEqual(rej_meta["actionId"], "ev-act-rej")
+        self.assertEqual(rej_meta["rejectionReason"], "Unsafe command blocked")
+        self.assertEqual(rej_meta["eventId"], "ev-reject")
+        self.assertEqual(rej_meta["timestamp"], "2026-12-25T10:00:08Z")
+
+    def test_image_urls_forwarding_adapter_server_and_worker_attachments(self):
+        # 1. OpenHandsAdapter.send_message forwards optional image_urls
+        adapter = OpenHandsAdapter("http://127.0.0.1:18000", "secret-key")
+        captured = {}
+
+        def fake_req(method, path, body=None, **kwargs):
+            captured["method"] = method
+            captured["path"] = path
+            captured["body"] = body
+            return {"id": "ev-1"}
+
+        adapter._request = fake_req  # type: ignore[method-assign]
+        img = "data:image/png;base64,iVBORw0KGgo="
+        adapter.send_message("conv-img", "Check screenshot", image_urls=[img], run=True)
+        self.assertEqual(
+            captured["body"],
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Check screenshot"},
+                    {"type": "image", "image_urls": [img]},
+                ],
+                "run": True,
+            },
+        )
+
+        # 2. server.py /tasks/followup/<task_id> validates/caps imageUrls and forwards to worker.send_followup
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_cfg(tmp)
+            runtime = KernelRuntime(cfg, "ctrl-secret")
+            mock_worker = MagicMock()
+            mock_worker.active_task_ids.return_value = ["wt_img"]
+            mock_worker.send_followup.return_value = True
+            runtime.worker = mock_worker
+
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(runtime))
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                imgs = [
+                    "data:image/png;base64,AAAA",
+                    "javascript:alert(1)",  # invalid -> filtered out
+                    "data:image/jpeg;base64,BBBB",
+                    "https://example.com/3.png",
+                    "data:image/webp;base64,CCCC",
+                    "data:image/gif;base64,DDDD",  # 5th valid -> capped at 4
+                ]
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/tasks/followup/wt_img",
+                    data=json.dumps({"message": "Inspect UI", "imageUrls": imgs}).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Weave-Kernel-Token": "ctrl-secret",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req) as resp:
+                    self.assertEqual(resp.status, 200)
+
+                mock_worker.send_followup.assert_called_once_with(
+                    "wt_img",
+                    "Inspect UI",
+                    image_urls=[
+                        "data:image/png;base64,AAAA",
+                        "data:image/jpeg;base64,BBBB",
+                        "https://example.com/3.png",
+                        "data:image/webp;base64,CCCC",
+                    ],
+                )
+            finally:
+                runtime.shutdown()
+                httpd.shutdown()
+                httpd.server_close()
+                t.join(timeout=2)
+
+            # 3. worker.dispatch_one extracts latest feedback/intake attachment dataUrls on requeue/resume
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            cloud = MagicMock()
+            cloud.get_me.return_value = {"id": "U1"}
+            cloud.list_messages.return_value = {
+                "items": [
+                    {
+                        "id": 1,
+                        "role": "user",
+                        "content": "Initial prompt",
+                        "metadata": {
+                            "kind": "task_intake",
+                            "attachments": [
+                                {"name": "old.png", "isImage": True, "dataUrl": "data:image/png;base64,OLD"}
+                            ],
+                        },
+                    },
+                    {
+                        "id": 2,
+                        "role": "user",
+                        "content": "Latest feedback",
+                        "metadata": {
+                            "kind": "feedback",
+                            "attachments": [
+                                {"name": "new.png", "isImage": True, "dataUrl": "data:image/png;base64,NEW"},
+                                {"name": "raw.png", "isImage": True, "uploadAsFile": True, "dataUrl": "data:image/png;base64,SKIP"},
+                                {"name": "notes.txt", "isImage": False},
+                            ],
+                        },
+                    },
+                ],
+                "hasMore": False,
+            }
+            adapter_mock = MagicMock()
+            adapter_mock.get_conversation.return_value = {"id": "conv-requeue", "execution_status": "finished"}
+
+            worker = KernelWorker(cfg, cloud, adapter_mock)
+            task = {
+                "id": "wt_att",
+                "title": "Attachment Requeue",
+                "agentType": "openhands_coder",
+                "status": "running",
+                "executionState": "queued",
+                "repoPath": str(repo),
+                "ohConversationId": "conv-requeue",
+                "assigneeId": "U1",
+                "phases": [{"key": "followup_1", "summary": "Latest feedback"}],
+            }
+            self.assertTrue(worker.dispatch_one(task))
+            adapter_mock.send_message.assert_called_once()
+            self.assertEqual(
+                adapter_mock.send_message.call_args.kwargs.get("image_urls"),
+                ["data:image/png;base64,NEW"],
+            )
+
+            # worker.send_followup forwards image_urls too
+            adapter_mock.send_message.reset_mock()
+            self.assertTrue(worker.send_followup("wt_att", "Another look", image_urls=["data:image/png;base64,FOLL"]))
+            adapter_mock.send_message.assert_called_once_with(
+                "conv-requeue",
+                "Another look",
+                image_urls=["data:image/png;base64,FOLL"],
+                run=True,
+            )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

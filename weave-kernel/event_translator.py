@@ -71,6 +71,89 @@ def _stable_event_id(conv_id: str, ev: dict[str, Any], idx: int, kind: str, cont
     return f"oh:{conv_id[:16]}:h:{digest}"[:128]
 
 
+def _cap_str(val: Any, limit: int) -> str | None:
+    if isinstance(val, str) and val != "":
+        return val[:limit]
+    return None
+
+
+def _sanitize_thinking_blocks(raw: Any, max_blocks: int = 8) -> list[dict[str, Any]] | None:
+    if not isinstance(raw, list) or not raw:
+        return None
+    out: list[dict[str, Any]] = []
+    for blk in raw[:max_blocks]:
+        if not isinstance(blk, dict):
+            continue
+        btype = str(blk.get("type") or "thinking")[:32]
+        entry: dict[str, Any] = {"type": btype}
+        if isinstance(blk.get("thinking"), str):
+            entry["thinking"] = blk["thinking"][:4000]
+        if isinstance(blk.get("data"), str):
+            entry["data"] = blk["data"][:4000]
+        if isinstance(blk.get("signature"), str):
+            entry["signature"] = blk["signature"][:256]
+        out.append(entry)
+    return out or None
+
+
+def _sanitize_task_list(raw: Any, max_items: int = 100) -> list[dict[str, Any]] | None:
+    if not isinstance(raw, list):
+        return None
+    out: list[dict[str, Any]] = []
+    for item in raw[:max_items]:
+        if not isinstance(item, dict):
+            continue
+        entry: dict[str, Any] = {}
+        if item.get("id") is not None:
+            entry["id"] = str(item["id"])[:64]
+        if item.get("title") is not None:
+            entry["title"] = str(item["title"])[:400]
+        if item.get("status") is not None:
+            entry["status"] = str(item["status"])[:32]
+        if item.get("notes") is not None:
+            entry["notes"] = str(item["notes"])[:1000]
+        out.append(entry)
+    return out
+
+
+def _common_event_metadata(
+    ev: dict[str, Any],
+    *,
+    action: dict[str, Any] | None = None,
+    observation: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {}
+    ev_id = _cap_str(ev.get("id") or ev.get("event_id"), 128)
+    if ev_id:
+        meta["eventId"] = ev_id
+    ts = _cap_str(ev.get("timestamp"), 64)
+    if ts:
+        meta["timestamp"] = ts
+    tool_call_id = _cap_str(ev.get("tool_call_id"), 128)
+    if tool_call_id:
+        meta["toolCallId"] = tool_call_id
+    action_id = _cap_str(ev.get("action_id"), 128)
+    if action_id:
+        meta["actionId"] = action_id
+    if isinstance(action, dict):
+        ak = _cap_str(action.get("kind"), 64)
+        if ak:
+            meta["actionKind"] = ak
+    if isinstance(observation, dict):
+        ok = _cap_str(observation.get("kind"), 64)
+        if ok:
+            meta["observationKind"] = ok
+    reasoning = _cap_str(ev.get("reasoning_content"), 4000)
+    if reasoning:
+        meta["reasoningContent"] = reasoning
+    tblocks = _sanitize_thinking_blocks(ev.get("thinking_blocks"))
+    if tblocks:
+        meta["thinkingBlocks"] = tblocks
+    if ev.get("security_risk") is not None:
+        meta["securityRisk"] = ev["security_risk"]
+    return meta
+
+
 def extract_messages_from_events(
     conversation_id: str,
     events: list[dict[str, Any]],
@@ -97,16 +180,20 @@ def extract_messages_from_events(
             err = ev.get("error") or ev.get("detail") or ev.get("message") or "Agent error"
             code = ev.get("code") or ev.get("tool_name") or ""
             content = f"[{code}] {err}" if code else str(err)
+            if not content.strip():
+                content = f"[{kind}] Agent error"
+            meta_err: dict[str, Any] = {
+                "kind": "error",
+                "level": "error",
+                "eventKind": kind,
+                **({"code": str(code)[:64]} if code else {}),
+                **_common_event_metadata(ev),
+            }
             out.append({
                 "role": "system",
                 "senderName": kind,
                 "content": content[:1200],
-                "metadata": {
-                    "kind": "error",
-                    "level": "error",
-                    "eventKind": kind,
-                    **({"code": str(code)[:64]} if code else {}),
-                },
+                "metadata": meta_err,
                 "sourceEventId": _stable_event_id(conversation_id, ev, idx, kind, content),
             })
             continue
@@ -124,39 +211,105 @@ def extract_messages_from_events(
                 "role": "assistant",
                 "senderName": "OpenHands Agent",
                 "content": text[:8000],
-                "metadata": {"kind": "message", "eventKind": kind},
+                "metadata": {
+                    "kind": "message",
+                    "eventKind": kind,
+                    **_common_event_metadata(ev),
+                },
                 "sourceEventId": _stable_event_id(conversation_id, ev, idx, kind, text),
             })
             continue
 
-        # 3. Tool ActionEvent (or legacy source=agent with action dict)
+        # 3. UserRejectObservation (confirmation rejection or PreToolUse hook block)
+        if kind == "UserRejectObservation" or (source == "environment" and "rejection_reason" in ev):
+            tool = str(ev.get("tool_name") or "tool").strip() or "tool"
+            rejection_reason = str(ev.get("rejection_reason") or "").strip()
+            content = (rejection_reason or f"[{tool}] Action rejected").strip()
+            meta_reject: dict[str, Any] = {
+                "kind": "user_reject",
+                "tool": tool[:64],
+                "status": "rejected",
+                "isError": True,
+                "eventKind": kind or "UserRejectObservation",
+                "rejectionReason": rejection_reason[:2000],
+                **_common_event_metadata(ev),
+            }
+            out.append({
+                "role": "tool",
+                "senderName": tool[:64],
+                "content": content[:2000],
+                "metadata": meta_reject,
+                "sourceEventId": _stable_event_id(conversation_id, ev, idx, f"{kind or 'UserRejectObservation'}:{tool}", content),
+            })
+            continue
+
+        # 4. Tool ActionEvent (or legacy source=agent with action dict)
         action = ev.get("action")
         if source == "agent" and isinstance(action, dict):
-            tool = str(ev.get("tool_name") or action.get("kind") or "tool").strip()
+            action_kind = str(action.get("kind") or "").strip()
+            tool = str(ev.get("tool_name") or action_kind or "tool").strip() or "tool"
             thought_raw = action.get("thought") or ev.get("thought") or ""
             thought = _extract_content_text(thought_raw)
-            if tool.lower() in ("finish", "finishaction"):
+            common_meta = _common_event_metadata(ev, action=action)
+
+            if tool.lower() in ("finish", "finishaction") or action_kind == "FinishAction":
                 msg_text = str(action.get("message") or thought or "").strip()
                 if msg_text:
                     out.append({
                         "role": "assistant",
                         "senderName": "OpenHands Agent",
                         "content": msg_text[:8000],
-                        "metadata": {"kind": "finish", "eventKind": kind},
+                        "metadata": {
+                            "kind": "finish",
+                            "eventKind": kind,
+                            **common_meta,
+                        },
                         "sourceEventId": _stable_event_id(conversation_id, ev, idx, f"{kind}:finish", msg_text),
                     })
                 continue
 
+            if action_kind == "ThinkAction" or tool.lower() in ("think", "thinkaction"):
+                think_text = _extract_content_text(action.get("thought")) or thought
+                content = (think_text or f"[{tool}] Thinking").strip()
+                meta_think: dict[str, Any] = {
+                    "kind": "think",
+                    "actionKind": action_kind or "ThinkAction",
+                    "thought": think_text[:4000],
+                    "tool": tool[:64],
+                    "eventKind": kind,
+                    **common_meta,
+                }
+                out.append({
+                    "role": "tool",
+                    "senderName": tool[:64],
+                    "content": content[:2000],
+                    "metadata": meta_think,
+                    "sourceEventId": _stable_event_id(conversation_id, ev, idx, f"{kind}:{tool}", content),
+                })
+                continue
+
             command = str(action.get("command") or "").strip()
             path = str(action.get("path") or "").strip()
-            summary = command or path or str(action.get("message") or action.get("url") or "").strip() or thought
-            if not summary:
-                continue
+            pattern = str(action.get("pattern") or "").strip()
+            ev_summary = str(ev.get("summary") or "").strip()
+            if command and path:
+                summary = f"{command} {path}".strip()
+            else:
+                summary = (
+                    command
+                    or path
+                    or pattern
+                    or str(action.get("message") or action.get("url") or "").strip()
+                    or ev_summary
+                    or thought
+                    or f"[{tool}] {action_kind or 'action'}"
+                )
             meta: dict[str, Any] = {
                 "kind": "tool_action",
                 "tool": tool[:64],
                 "status": "done",
                 "eventKind": kind,
+                **common_meta,
             }
             if command:
                 meta["command"] = command[:800]
@@ -164,6 +317,37 @@ def extract_messages_from_events(
                 meta["path"] = path[:400]
             if thought:
                 meta["thought"] = thought[:1200]
+            if action.get("timeout") is not None:
+                meta["timeout"] = action["timeout"]
+
+            # FileEditor* / StrReplaceEditor* / PlanningFileEditor* fields
+            if action_kind in ("FileEditorAction", "StrReplaceEditorAction", "PlanningFileEditorAction") or any(
+                k in action for k in ("view_range", "old_str", "new_str", "file_text")
+            ):
+                if isinstance(action.get("view_range"), list):
+                    meta["viewRange"] = action["view_range"][:2]
+                if isinstance(action.get("old_str"), str):
+                    meta["oldStr"] = action["old_str"][:8000]
+                if isinstance(action.get("new_str"), str):
+                    meta["newStr"] = action["new_str"][:8000]
+                if isinstance(action.get("file_text"), str):
+                    meta["fileText"] = action["file_text"][:8000]
+
+            # Grep* / Glob* fields
+            if action_kind in ("GrepAction", "GlobAction") or "pattern" in action or "include" in action:
+                if isinstance(action.get("pattern"), str) and action["pattern"]:
+                    meta["pattern"] = action["pattern"][:400]
+                if isinstance(action.get("include"), str) and action["include"]:
+                    meta["includePattern"] = action["include"][:400]
+                if isinstance(action.get("path"), str) and action["path"]:
+                    meta["searchPath"] = action["path"][:400]
+
+            # TaskTracker* fields
+            if action_kind == "TaskTrackerAction" or "task_list" in action:
+                tl = _sanitize_task_list(action.get("task_list"))
+                if tl is not None:
+                    meta["taskList"] = tl
+
             out.append({
                 "role": "tool",
                 "senderName": tool[:64],
@@ -173,10 +357,11 @@ def extract_messages_from_events(
             })
             continue
 
-        # 4. ObservationEvent (compact output for tool executions)
+        # 5. ObservationEvent (compact output for tool executions)
         observation = ev.get("observation")
-        if kind == "ObservationEvent" and isinstance(observation, dict):
-            tool = str(ev.get("tool_name") or observation.get("kind") or "tool").strip()
+        if (kind == "ObservationEvent" or source == "environment") and isinstance(observation, dict):
+            obs_kind = str(observation.get("kind") or "").strip()
+            tool = str(ev.get("tool_name") or obs_kind or "tool").strip() or "tool"
             raw_out = (
                 observation.get("output")
                 if observation.get("output") not in (None, "")
@@ -185,26 +370,101 @@ def extract_messages_from_events(
                 else observation.get("message")
             )
             output_text = _extract_content_text(raw_out)
-            if not output_text:
-                continue
             exit_code = observation.get("exit_code")
-            is_error = bool(observation.get("is_error")) or (exit_code is not None and exit_code != 0)
+            obs_error = observation.get("error")
+            has_error_str = isinstance(obs_error, str) and bool(obs_error.strip())
+            is_error = (
+                bool(observation.get("is_error"))
+                or (isinstance(obs_error, bool) and obs_error)
+                or has_error_str
+                or (exit_code is not None and exit_code != 0)
+            )
+
+            # Build guaranteed non-empty content (XUANSHU rejects 400 EMPTY_CONTENT)
+            if output_text:
+                content_text = output_text
+            elif has_error_str:
+                content_text = str(obs_error).strip()
+            elif obs_kind in ("FileEditorObservation", "StrReplaceEditorObservation", "PlanningFileEditorObservation"):
+                obs_cmd = str(observation.get("command") or "").strip()
+                obs_path = str(observation.get("path") or "").strip()
+                detail = " ".join(p for p in (obs_cmd, obs_path) if p)
+                content_text = f"[{tool}] {detail}" if detail else f"[{tool}] {'error' if is_error else 'ok'}"
+            elif obs_kind == "TaskTrackerObservation":
+                obs_cmd = str(observation.get("command") or "plan").strip()
+                tl_raw = observation.get("task_list")
+                cnt = len(tl_raw) if isinstance(tl_raw, list) else 0
+                content_text = f"[{tool}] {obs_cmd} ({cnt} tasks)"
+            elif obs_kind in ("GrepObservation", "GlobObservation"):
+                pat = str(observation.get("pattern") or "").strip()
+                content_text = f"[{tool}] {pat}" if pat else f"[{tool}] search"
+            elif obs_kind in ("ExecuteBashObservation", "TerminalObservation"):
+                obs_cmd = str(observation.get("command") or "").strip()
+                state_str = "timeout" if observation.get("timeout") else (f"exit {exit_code}" if exit_code is not None else "ok")
+                content_text = f"[{tool}] {obs_cmd} ({state_str})" if obs_cmd else f"[{tool}] {state_str}"
+            else:
+                content_text = f"[{tool}] {'error' if is_error else 'ok'}"
+
             meta_obs: dict[str, Any] = {
                 "kind": "tool_observation",
                 "tool": tool[:64],
                 "status": "error" if is_error else "ok",
                 "isError": is_error,
-                "eventKind": kind,
-                "output": output_text[:2500],
+                "eventKind": kind or "ObservationEvent",
+                "output": (output_text or content_text)[:2500],
+                **_common_event_metadata(ev, observation=observation),
             }
             if exit_code is not None:
                 meta_obs["exitCode"] = exit_code
+            if "timeout" in observation:
+                meta_obs["timeout"] = bool(observation.get("timeout"))
+            if isinstance(observation.get("command"), str) and observation["command"]:
+                meta_obs["command"] = observation["command"][:800]
+            if isinstance(observation.get("path"), str) and observation["path"]:
+                meta_obs["path"] = observation["path"][:400]
+
+            # FileEditor* / StrReplaceEditor* / PlanningFileEditor* fields
+            if obs_kind in ("FileEditorObservation", "StrReplaceEditorObservation", "PlanningFileEditorObservation") or any(
+                k in observation for k in ("old_content", "new_content", "prev_exist")
+            ):
+                if "prev_exist" in observation:
+                    meta_obs["prevExist"] = bool(observation.get("prev_exist"))
+                if isinstance(observation.get("old_content"), str):
+                    meta_obs["oldContent"] = observation["old_content"][:8000]
+                if isinstance(observation.get("new_content"), str):
+                    meta_obs["newContent"] = observation["new_content"][:8000]
+                if has_error_str:
+                    meta_obs["error"] = str(obs_error).strip()[:2000]
+
+            # Grep* / Glob* fields
+            if obs_kind in ("GrepObservation", "GlobObservation") or any(
+                k in observation for k in ("files", "matches", "search_path", "include_pattern")
+            ):
+                if isinstance(observation.get("pattern"), str) and observation["pattern"]:
+                    meta_obs["pattern"] = observation["pattern"][:400]
+                if isinstance(observation.get("include_pattern"), str) and observation["include_pattern"]:
+                    meta_obs["includePattern"] = observation["include_pattern"][:400]
+                if isinstance(observation.get("search_path"), str) and observation["search_path"]:
+                    meta_obs["searchPath"] = observation["search_path"][:400]
+                if isinstance(observation.get("files"), list):
+                    meta_obs["files"] = [str(f)[:400] for f in observation["files"][:100]]
+                if isinstance(observation.get("matches"), list):
+                    meta_obs["matches"] = [str(m)[:400] for m in observation["matches"][:100]]
+                if "truncated" in observation:
+                    meta_obs["truncated"] = bool(observation.get("truncated"))
+
+            # TaskTracker* fields
+            if obs_kind == "TaskTrackerObservation" or "task_list" in observation:
+                tl = _sanitize_task_list(observation.get("task_list"))
+                if tl is not None:
+                    meta_obs["taskList"] = tl
+
             out.append({
                 "role": "tool",
                 "senderName": tool[:64],
-                "content": output_text[:2000],
+                "content": content_text[:2000],
                 "metadata": meta_obs,
-                "sourceEventId": _stable_event_id(conversation_id, ev, idx, f"{kind}:{tool}", output_text),
+                "sourceEventId": _stable_event_id(conversation_id, ev, idx, f"{kind or 'ObservationEvent'}:{tool}", content_text),
             })
 
     return out[-max_items:]

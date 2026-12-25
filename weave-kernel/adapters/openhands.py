@@ -105,6 +105,7 @@ class OpenHandsAdapter:
         max_iterations: int = 120,
         worktree: bool = False,
         tags: dict[str, str] | None = None,
+        image_urls: list[str] | None = None,
     ) -> dict[str, Any]:
         # Note: Agent Server enforces tag keys match ^[a-z0-9]+$
         clean_tags = {"clientsource": "weavekernel"}
@@ -113,6 +114,11 @@ class OpenHandsAdapter:
                 key = "".join(ch for ch in k.lower() if ch.isalnum())
                 if key:
                     clean_tags[key] = str(v)[:256]
+
+        initial_content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+        clean_images = [u for u in (image_urls or []) if isinstance(u, str) and u.strip()]
+        if clean_images:
+            initial_content.append({"type": "image", "image_urls": clean_images})
 
         payload: dict[str, Any] = {
             "workspace": {
@@ -130,7 +136,7 @@ class OpenHandsAdapter:
             },
             "initial_message": {
                 "role": "user",
-                "content": [{"type": "text", "text": prompt}],
+                "content": initial_content,
                 "run": True,
             },
             "confirmation_policy": {"kind": "NeverConfirm"},
@@ -149,13 +155,25 @@ class OpenHandsAdapter:
         res = self._request("GET", f"/api/conversations/{conversation_id}/agent_final_response")
         return str(res.get("response") or "") if isinstance(res, dict) else ""
 
-    def send_message(self, conversation_id: str, text: str, *, run: bool = True) -> dict[str, Any]:
+    def send_message(
+        self,
+        conversation_id: str,
+        text: str,
+        *,
+        image_urls: list[str] | None = None,
+        run: bool = True,
+    ) -> dict[str, Any]:
+        clean_images = [u for u in (image_urls or []) if isinstance(u, str) and u.strip()]
+        content: list[dict[str, Any]] = [
+            {"type": "text", "text": text},
+            *([{"type": "image", "image_urls": clean_images}] if clean_images else []),
+        ]
         return self._request(
             "POST",
             f"/api/conversations/{conversation_id}/events",
             {
                 "role": "user",
-                "content": [{"type": "text", "text": text}],
+                "content": content,
                 "run": run,
             },
         )

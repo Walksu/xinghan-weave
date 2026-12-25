@@ -293,7 +293,7 @@ export function NewTaskModal({
               placeholder="D:\path\to\repo"
               className={`w-full font-mono-code rounded-lg border px-3 py-2 text-[12px] focus:outline-none ${
                 repoLooksRelative
-                  ? "border-[#FCA5A5] focus:border-[#B42318]"
+                  ? "border-[#FCA5A5] dark:border-[#F87171]/60 focus:border-[#B42318] dark:focus:border-[#FCA5A5]"
                   : "border-[#E2E2DF] focus:border-[#141413]"
               }`}
             />

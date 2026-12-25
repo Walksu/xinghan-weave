@@ -24,7 +24,7 @@ from adapters.openhands import OpenHandsAdapter
 from config import KernelConfig, load_kernel_config
 from process_manager import AgentServerProcess
 from weave_client import WeaveCloudClient, WeaveSseClient
-from worker import KernelWorker, is_coding_task_owned_by
+from worker import KernelWorker, is_coding_task_owned_by, sanitize_image_urls
 
 logger = logging.getLogger("weave_kernel.server")
 
@@ -232,10 +232,16 @@ class KernelRuntime:
             return worker.interrupt_task(task_id)
         return False
 
-    def task_followup(self, task_id: str, message: str) -> bool:
+    def task_followup(
+        self,
+        task_id: str,
+        message: str,
+        image_urls: list[str] | None = None,
+    ) -> bool:
         text = (message or "").strip()
         if not text:
             return False
+        clean_images = sanitize_image_urls(image_urls)
         with self.lock:
             worker = self.worker
             cloud = self.cloud
@@ -261,6 +267,8 @@ class KernelRuntime:
 
         if not worker:
             return False
+        if clean_images:
+            return worker.send_followup(task_id, text, image_urls=clean_images)
         return worker.send_followup(task_id, text)
 
     def worker_loop(self) -> None:
@@ -436,10 +444,12 @@ def make_handler(runtime: KernelRuntime):
                 task_id = urllib.parse.unquote(path[len("/tasks/followup/"):].strip("/"))
                 body = self._read_json()
                 message = str(body.get("message") or body.get("text") or "").strip()
+                raw_images = body.get("imageUrls") if "imageUrls" in body else body.get("image_urls")
+                image_urls = sanitize_image_urls(raw_images)
                 if not task_id or not message:
                     self._send_json(400, {"success": False, "message": "Missing task_id or message"})
                     return
-                ok = runtime.task_followup(task_id, message)
+                ok = runtime.task_followup(task_id, message, image_urls=image_urls)
                 runtime.wake("followup")
                 self._send_json(200 if ok else 404, {"success": ok, "data": runtime.status()})
                 return

@@ -242,7 +242,7 @@ export function Sidebar({
                   onClick={() => setRecentScope("mine")}
                   className={`px-1.5 py-0.5 rounded transition ${
                     recentScope === "mine"
-                      ? "bg-white text-[#141413] font-medium shadow-[0_1px_1px_rgba(0,0,0,0.04)]"
+                      ? "bg-white text-[#141413] font-medium shadow-xs"
                       : "text-[#686864] hover:text-[#141413]"
                   }`}
                 >
@@ -253,7 +253,7 @@ export function Sidebar({
                   onClick={() => setRecentScope("shared")}
                   className={`px-1.5 py-0.5 rounded transition ${
                     recentScope === "shared"
-                      ? "bg-white text-[#141413] font-medium shadow-[0_1px_1px_rgba(0,0,0,0.04)]"
+                      ? "bg-white text-[#141413] font-medium shadow-xs"
                       : "text-[#686864] hover:text-[#141413]"
                   }`}
                 >

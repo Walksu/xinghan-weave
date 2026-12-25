@@ -1,4 +1,5 @@
 import type {
+  AgentAttachmentInput,
   ApprovalItem,
   CreateTaskInput,
   Department,
@@ -82,13 +83,43 @@ export async function sendWeaveTaskFeedback(
   taskId: string,
   text: string,
   model: string,
+  options?: { requeue?: boolean; attachments?: AgentAttachmentInput[] },
 ): Promise<WeaveTask> {
+  const sanitizedAttachments: AgentAttachmentInput[] = Array.isArray(
+    options?.attachments,
+  )
+    ? options.attachments.map((att) => ({
+        name: att.name,
+        type: att.type,
+        size: att.size,
+        isImage: Boolean(att.isImage),
+        ...(att.uploadAsFile !== undefined
+          ? { uploadAsFile: Boolean(att.uploadAsFile) }
+          : {}),
+        ...(att.dataUrl ? { dataUrl: att.dataUrl } : {}),
+      }))
+    : [];
+
+  const body: {
+    text: string;
+    model: string;
+    requeue?: boolean;
+    attachments?: AgentAttachmentInput[];
+  } = { text, model };
+
+  if (options?.requeue) {
+    body.requeue = true;
+  }
+  if (sanitizedAttachments.length > 0) {
+    body.attachments = sanitizedAttachments;
+  }
+
   return authorizedJsonFetch<WeaveTask>(
     baseUrl,
     `/api/weave/tasks/${encodeURIComponent(taskId)}/feedback`,
     {
       method: "POST",
-      body: JSON.stringify({ text, model }),
+      body: JSON.stringify(body),
     },
   );
 }

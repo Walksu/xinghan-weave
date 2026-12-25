@@ -13,6 +13,7 @@ import { TaskDetailView } from "./components/views/TaskDetailView";
 import { TaskListView } from "./components/views/TaskListView";
 import { useWeaveStore } from "./hooks/useWeaveStore";
 import { I18nProvider } from "./services/i18n";
+import type { AgentComposerMeta } from "./types/weave";
 
 export function App() {
   const store = useWeaveStore();
@@ -162,7 +163,11 @@ export function App() {
             onDeleteTask={store.removeTask}
             onApproveApproval={store.approveItem}
             onRejectApproval={store.confirmRejectItem}
-            onSendComposer={store.sendComposerFeedback}
+            onSendComposer={(
+              text: string,
+              model: string,
+              meta?: AgentComposerMeta,
+            ) => store.sendComposerFeedback(text, model, meta)}
           />
         ) : (
           <TaskListView

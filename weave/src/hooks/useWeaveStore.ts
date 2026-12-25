@@ -23,7 +23,6 @@ import {
 import { applyTheme, subscribeSystemTheme } from "../services/theme";
 import {
   ApiAuthError,
-  authorizedJsonFetch,
   clearToken,
   fetchWanhuanMe,
   fetchWanhuanMembers,
@@ -58,6 +57,8 @@ import {
 import { startWeaveSseStream } from "../services/weaveSse";
 import type {
   ActiveView,
+  AgentAttachmentInput,
+  AgentComposerMeta,
   ApprovalItem,
   CreateTaskInput,
   Department,
@@ -1296,9 +1297,49 @@ export function useWeaveStore() {
   );
 
   const sendComposerFeedback = useCallback(
-    async (text: string, model: string) => {
-      const trimmed = text.trim();
-      if (!trimmed || !selectedTask) return;
+    async (text: string, model: string, meta?: AgentComposerMeta) => {
+      if (!selectedTask) return;
+      const rawAttachments = Array.isArray(meta?.attachments)
+        ? meta.attachments
+        : [];
+      let textWithSnippets = text.trim();
+
+      for (const att of rawAttachments) {
+        if (typeof att.textSnippet === "string" && att.textSnippet.length > 0) {
+          const snippetBlock = `[Attached file: ${att.name}]\n\`\`\`\n${att.textSnippet}\n\`\`\``;
+          textWithSnippets = textWithSnippets
+            ? `${textWithSnippets}\n\n${snippetBlock}`
+            : snippetBlock;
+        } else if (!att.isImage) {
+          const binaryNote = `[Attached binary file: ${att.name} (${att.size} bytes)]`;
+          textWithSnippets = textWithSnippets
+            ? `${textWithSnippets}\n${binaryNote}`
+            : binaryNote;
+        }
+      }
+
+      if (!textWithSnippets && rawAttachments.length > 0) {
+        textWithSnippets = `[Attached ${rawAttachments.length} file(s)]`;
+      }
+      if (!textWithSnippets) return;
+
+      const attachmentsMeta: AgentAttachmentInput[] = rawAttachments.map(
+        (att) => ({
+          name: att.name,
+          type: att.type,
+          size: att.size,
+          isImage: Boolean(att.isImage),
+          ...(att.uploadAsFile !== undefined
+            ? { uploadAsFile: Boolean(att.uploadAsFile) }
+            : {}),
+          ...(att.dataUrl ? { dataUrl: att.dataUrl } : {}),
+        }),
+      );
+
+      const imageUrls = attachmentsMeta
+        .filter((a) => a.isImage && !a.uploadAsFile && Boolean(a.dataUrl))
+        .map((a) => a.dataUrl!);
+
       try {
         const isOpenHandsExec =
           selectedTask.agentType === "openhands_coder" &&
@@ -1317,21 +1358,16 @@ export function useWeaveStore() {
           selectedTask.executionState !== "awaiting_intake" &&
           (!isKernelOnline || isIdleOrTerminal);
 
-        const updated = shouldRequeue
-          ? await authorizedJsonFetch<WeaveTask>(
-              settings.wanhuanApiBaseUrl,
-              `/api/weave/tasks/${encodeURIComponent(selectedTask.id)}/feedback`,
-              {
-                method: "POST",
-                body: JSON.stringify({ text: trimmed, model, requeue: true }),
-              },
-            )
-          : await sendWeaveTaskFeedback(
-              settings.wanhuanApiBaseUrl,
-              selectedTask.id,
-              trimmed,
-              model,
-            );
+        const updated = await sendWeaveTaskFeedback(
+          settings.wanhuanApiBaseUrl,
+          selectedTask.id,
+          textWithSnippets,
+          model,
+          {
+            requeue: shouldRequeue,
+            attachments: attachmentsMeta,
+          },
+        );
         setTasks((prev) =>
           prev.map((t) => (t.id === updated.id ? updated : t)),
         );
@@ -1349,7 +1385,12 @@ export function useWeaveStore() {
         ) {
           if (selectedTask.ohConversationId) {
             try {
-              const st = await sendFollowup(conn, selectedTask.id, trimmed);
+              const st = await sendFollowup(
+                conn,
+                selectedTask.id,
+                textWithSnippets,
+                imageUrls,
+              );
               setKernelStatus(st);
               forwarded = true;
             } catch {
@@ -1383,6 +1424,7 @@ export function useWeaveStore() {
         );
       } catch (err) {
         showToast(err instanceof Error ? err.message : "发送指令失败");
+        throw err;
       }
     },
     [

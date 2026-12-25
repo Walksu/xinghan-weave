@@ -165,13 +165,21 @@ export async function sendFollowup(
   conn: KernelConnectionInfo,
   taskId: string,
   message: string,
+  imageUrls?: string[],
 ): Promise<KernelStatus> {
+  const validImageUrls = Array.isArray(imageUrls)
+    ? imageUrls.filter((u) => typeof u === "string" && u.length > 0)
+    : [];
+  const body =
+    validImageUrls.length > 0
+      ? { message, imageUrls: validImageUrls }
+      : { message };
   return kernelRequest<KernelStatus>(
     conn,
     `/tasks/followup/${encodeURIComponent(taskId)}`,
     {
       method: "POST",
-      body: { message },
+      body,
     },
   );
 }

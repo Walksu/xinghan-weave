@@ -70,7 +70,7 @@ export function InboxView({
             onClick={() => setScope("mine")}
             className={`px-2.5 py-1 rounded-md transition ${
               scope === "mine"
-                ? "bg-white text-[#141413] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                ? "bg-white text-[#141413] font-medium shadow-subtle"
                 : "text-[#686864] hover:text-[#141413]"
             }`}
           >
@@ -81,7 +81,7 @@ export function InboxView({
             onClick={() => setScope("all")}
             className={`px-2.5 py-1 rounded-md transition ${
               scope === "all"
-                ? "bg-white text-[#141413] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                ? "bg-white text-[#141413] font-medium shadow-subtle"
                 : "text-[#686864] hover:text-[#141413]"
             }`}
           >
@@ -116,12 +116,12 @@ export function InboxView({
                             : t("立项门禁", "Intake gate")}
                         </span>
                         <span className="text-[11px] text-[#989892]">
-                          发起：{a.requester} · {a.time}
+                          {t(`发起：${a.requester} · ${a.time}`, `By ${a.requester} · ${a.time}`)}
                         </span>
                         {approver && (
                           <span className="inline-flex items-center gap-1 text-[11px] text-[#3F3F3C] bg-[#FAFAF9] border border-[#E8E8E5] rounded-full pl-0.5 pr-2 py-0.5">
                             <MemberAvatar member={approver} size="xs" />
-                            <span>审批人：{approver.name}</span>
+                            <span>{t(`审批人：${approver.name}`, `Approver: ${approver.name}`)}</span>
                           </span>
                         )}
                       </div>
@@ -153,7 +153,7 @@ export function InboxView({
                     {a.evidence.map((e, i) => (
                       <span
                         key={i}
-                        className="font-mono-code text-[11px] px-2 py-0.5 rounded bg-[#F7F7F5] border border-[#EAEAE6] text-[#3F3F3C]"
+                        className="font-mono-code text-[11px] px-2 py-0.5 rounded-sm bg-[#F7F7F5] border border-[#EAEAE6] text-[#3F3F3C]"
                       >
                         {e}
                       </span>
@@ -172,7 +172,10 @@ export function InboxView({
                             [a.id]: e.target.value,
                           }))
                         }
-                        placeholder="写下具体修改意见，将自动注入下一轮 Agent 执行..."
+                        placeholder={t(
+                          "写下具体修改意见，将自动注入下一轮 Agent 执行...",
+                          "Add change notes to guide the next Agent run...",
+                        )}
                         className="flex-1 rounded-lg border border-[#D6D6D1] px-3 py-1.5 text-[12px] focus:outline-none focus:border-[#141413]"
                       />
                       <button
@@ -183,14 +186,14 @@ export function InboxView({
                         }}
                         className="codex-btn-primary px-3 py-1.5 rounded-lg text-[12px] font-medium"
                       >
-                        提交打回
+                        {t("提交打回", "Submit changes")}
                       </button>
                       <button
                         type="button"
                         onClick={onCancelReject}
                         className="codex-btn-ghost px-2.5 py-1.5 rounded-lg text-[12px]"
                       >
-                        取消
+                        {t("取消", "Cancel")}
                       </button>
                     </div>
                   ) : (

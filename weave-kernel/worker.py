@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import threading
 import time
 from pathlib import Path
@@ -31,6 +32,30 @@ from event_translator import (
 from weave_client import WeaveCloudClient
 
 logger = logging.getLogger("weave_kernel.worker")
+
+_MAX_IMAGE_URLS = 4
+_MAX_IMAGE_URL_LEN = 3_000_000
+_DATA_IMAGE_URL_RE = re.compile(
+    r"^data:image/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$",
+    re.IGNORECASE,
+)
+
+
+def sanitize_image_urls(raw: Any, *, max_items: int = _MAX_IMAGE_URLS) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        val = item.strip()
+        if not val or len(val) > _MAX_IMAGE_URL_LEN:
+            continue
+        if _DATA_IMAGE_URL_RE.match(val) or val.startswith(("https://", "http://")):
+            out.append(val)
+            if len(out) >= max_items:
+                break
+    return out
 
 
 def is_coding_task_owned_by(task: dict[str, Any], user_id: str | None) -> bool:
@@ -202,6 +227,51 @@ class KernelWorker:
             if e.status != 409:
                 raise
 
+    def _extract_latest_image_urls(self, task_id: str) -> list[str]:
+        items: list[dict[str, Any]] = []
+        after_id: int | None = None
+        seen_cursors: set[int] = set()
+        try:
+            for _ in range(10):
+                res = self.cloud.list_messages(task_id, after_id=after_id, limit=200)
+                if not isinstance(res, dict):
+                    break
+                page_items = res.get("items")
+                if not isinstance(page_items, list) or not page_items:
+                    break
+                items.extend(m for m in page_items if isinstance(m, dict))
+                last_id = res.get("lastId")
+                if not res.get("hasMore") or not isinstance(last_id, int) or last_id in seen_cursors:
+                    break
+                seen_cursors.add(last_id)
+                after_id = last_id
+        except Exception as e:
+            logger.debug("list_messages failed while checking attachments for %s: %s", task_id, e)
+            return []
+
+        for msg in reversed(items):
+            if str(msg.get("role") or "").lower() != "user":
+                continue
+            meta = msg.get("metadata")
+            kind = str(meta.get("kind") or "") if isinstance(meta, dict) else ""
+            src_id = str(msg.get("sourceEventId") or "")
+            if kind in ("feedback", "task_intake") or src_id.startswith(("feedback:", "intake_prompt:")):
+                if not isinstance(meta, dict):
+                    return []
+                attachments = meta.get("attachments")
+                if not isinstance(attachments, list):
+                    return []
+                raw_urls = [
+                    att.get("dataUrl")
+                    for att in attachments
+                    if isinstance(att, dict)
+                    and not att.get("uploadAsFile")
+                    and att.get("isImage") is not False
+                    and isinstance(att.get("dataUrl"), str)
+                ]
+                return sanitize_image_urls(raw_urls)
+        return []
+
     def dispatch_one(self, task: dict[str, Any]) -> bool:
         if not isinstance(task, dict) or str(task.get("agentType") or "manual").strip() != "openhands_coder":
             return False
@@ -238,6 +308,7 @@ class KernelWorker:
         existing_conv_id = str(task.get("ohConversationId") or "").strip()
         conv_id = ""
         resumed_existing = False
+        latest_image_urls = self._extract_latest_image_urls(task_id)
 
         try:
             if existing_conv_id:
@@ -245,7 +316,15 @@ class KernelWorker:
                     info = self.adapter.get_conversation(existing_conv_id)
                     if isinstance(info, dict) and not info.get("archived_at"):
                         rework_prompt = build_rework_prompt(task)
-                        self.adapter.send_message(existing_conv_id, rework_prompt, run=True)
+                        if latest_image_urls:
+                            self.adapter.send_message(
+                                existing_conv_id,
+                                rework_prompt,
+                                image_urls=latest_image_urls,
+                                run=True,
+                            )
+                        else:
+                            self.adapter.send_message(existing_conv_id, rework_prompt, run=True)
                         self._resume_if_needed(existing_conv_id)
                         conv_id = existing_conv_id
                         resumed_existing = True
@@ -265,14 +344,17 @@ class KernelWorker:
                     base_url=self.cfg.llm_base_url,
                     api_key=self.cfg.llm_api_key,
                 )
-                conv = self.adapter.start_conversation(
-                    working_dir=resolved_repo,
-                    prompt=build_task_prompt(task),
-                    llm=llm,
-                    max_iterations=self.cfg.max_iterations,
-                    worktree=False,
-                    tags={"weavetask": task_id},
-                )
+                start_kwargs: dict[str, Any] = {
+                    "working_dir": resolved_repo,
+                    "prompt": build_task_prompt(task),
+                    "llm": llm,
+                    "max_iterations": self.cfg.max_iterations,
+                    "worktree": False,
+                    "tags": {"weavetask": task_id},
+                }
+                if latest_image_urls:
+                    start_kwargs["image_urls"] = latest_image_urls
+                conv = self.adapter.start_conversation(**start_kwargs)
                 conv_id = str(conv.get("id") or "")
         except Exception:
             with self._state_lock:
@@ -481,10 +563,17 @@ class KernelWorker:
         self._release_lock(task_id)
         return True
 
-    def send_followup(self, task_id: str, message: str) -> bool:
+    def send_followup(
+        self,
+        task_id: str,
+        message: str,
+        *,
+        image_urls: list[str] | None = None,
+    ) -> bool:
         text = (message or "").strip()
         if not text:
             return False
+        clean_images = sanitize_image_urls(image_urls)
 
         with self._state_lock:
             ctx = self._active_by_task.get(task_id)
@@ -492,7 +581,10 @@ class KernelWorker:
 
         if ctx_copy:
             conv_id = ctx_copy["conversation_id"]
-            self.adapter.send_message(conv_id, text, run=True)
+            if clean_images:
+                self.adapter.send_message(conv_id, text, image_urls=clean_images, run=True)
+            else:
+                self.adapter.send_message(conv_id, text, run=True)
             self._resume_if_needed(conv_id)
             now = time.monotonic()
             with self._state_lock:
@@ -527,7 +619,10 @@ class KernelWorker:
         if isinstance(info, dict) and info.get("archived_at"):
             return False
 
-        self.adapter.send_message(conv_id, text, run=True)
+        if clean_images:
+            self.adapter.send_message(conv_id, text, image_urls=clean_images, run=True)
+        else:
+            self.adapter.send_message(conv_id, text, run=True)
         self._resume_if_needed(conv_id)
 
         now = time.monotonic()

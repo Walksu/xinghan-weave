@@ -182,6 +182,20 @@ export interface PostWeaveMessageInput {
   sourceEventId?: string;
 }
 
+export interface AgentAttachmentInput {
+  name: string;
+  type: string;
+  size: number;
+  isImage: boolean;
+  uploadAsFile?: boolean;
+  dataUrl?: string; // data:image/...;base64,... (max 2.8 MB encoded)
+  textSnippet?: string; // UTF-8 text preview for text/code files (max 16,000 chars)
+}
+
+export interface AgentComposerMeta {
+  attachments?: AgentAttachmentInput[];
+}
+
 export interface CreateTaskInput {
   title: string;
   deptId: string;
