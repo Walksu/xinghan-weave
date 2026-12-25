@@ -10,6 +10,7 @@ export type WeaveSseEventType =
   | "approval"
   | "phase"
   | "feedback"
+  | "message"
   | "deletion"
   | "dept_plugin";
 

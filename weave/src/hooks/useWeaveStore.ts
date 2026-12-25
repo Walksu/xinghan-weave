@@ -42,6 +42,7 @@ import {
   deleteWeaveDeptPlugin,
   deleteWeaveTask,
   fetchWeaveDeptPlugins,
+  fetchWeaveTaskMessages,
   sendWeaveTaskFeedback,
   syncWeaveDelta,
   updateWeaveDeptPlugin,
@@ -65,6 +66,7 @@ import type {
   TaskVisibility,
   ThemeMode,
   WanhuanMemberDto,
+  WeaveMessage,
   WeaveSettings,
   WeaveTask,
 } from "../types/weave";
@@ -136,8 +138,13 @@ export function useWeaveStore() {
   const [canManageDepartments, setCanManageDepartments] = useState<boolean>(false);
   const [tasks, setTasks] = useState<WeaveTask[]>([]);
   const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
+  const [messagesByTask, setMessagesByTask] = useState<Record<string, WeaveMessage[]>>({});
+  const [isLoadingMessages, setIsLoadingMessages] = useState<boolean>(false);
   const [settings, setSettings] = useState<WeaveSettings>(() => loadSettings());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const selectedTaskIdRef = useRef<string>("");
+  const messagesRequestIdRef = useRef<number>(0);
 
   const toastTimerRef = useRef<number | null>(null);
   const initialBaseUrlRef = useRef<string>(settings.wanhuanApiBaseUrl);
@@ -190,6 +197,39 @@ export function useWeaveStore() {
   useEffect(() => {
     currentUserIdRef.current = currentUserId;
   }, [currentUserId]);
+
+  useEffect(() => {
+    selectedTaskIdRef.current = selectedTaskId;
+  }, [selectedTaskId]);
+
+  const refreshTaskMessages = useCallback(
+    async (baseUrl: string, taskId: string, opts: { silent?: boolean } = {}) => {
+      if (!taskId || !isAuthenticatedRef.current) return;
+      const reqId = ++messagesRequestIdRef.current;
+      const capturedGen = syncGenerationRef.current;
+      if (!opts.silent) setIsLoadingMessages(true);
+      try {
+        const res = await fetchWeaveTaskMessages(baseUrl, taskId, { limit: 500 });
+        if (
+          syncGenerationRef.current !== capturedGen ||
+          !isAuthenticatedRef.current
+        ) {
+          return;
+        }
+        setMessagesByTask((prev) => ({
+          ...prev,
+          [taskId]: Array.isArray(res.items) ? res.items : [],
+        }));
+      } catch {
+        // Keep existing cached thread on transient error
+      } finally {
+        if (reqId === messagesRequestIdRef.current && !opts.silent) {
+          setIsLoadingMessages(false);
+        }
+      }
+    },
+    [],
+  );
 
   // Sync actual OS autostart registry state on mount
   useEffect(() => {
@@ -259,6 +299,8 @@ export function useWeaveStore() {
     currentUserIdRef.current = "";
     setTasks([]);
     setApprovals([]);
+    setMessagesByTask({});
+    setIsLoadingMessages(false);
     setLastSyncedAt(null);
     syncCursorRef.current = null;
     cacheSnapshotRef.current = null;
@@ -701,6 +743,16 @@ export function useWeaveStore() {
     };
   }, [refreshDeptPlugins, syncWorkspaceData]);
 
+  // Fetch conversation messages when switching to a task thread
+  useEffect(() => {
+    if (!isAuthenticated || !selectedTaskId || activeView !== "task_detail") return;
+    const hasCached = Object.prototype.hasOwnProperty.call(messagesByTask, selectedTaskId);
+    void refreshTaskMessages(settings.wanhuanApiBaseUrl, selectedTaskId, {
+      silent: hasCached,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeView, isAuthenticated, selectedTaskId, settings.wanhuanApiBaseUrl, refreshTaskMessages]);
+
   // Real-time SSE push signal consumer (replaces periodic 20s sync polling)
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -714,6 +766,11 @@ export function useWeaveStore() {
         if (disposed || !isAuthenticatedRef.current) return;
         if (evt.type === "dept_plugin") {
           void refreshDeptPlugins(baseUrl);
+        } else if (evt.type === "message") {
+          const activeTid = selectedTaskIdRef.current;
+          if (activeTid && evt.taskId === activeTid) {
+            void refreshTaskMessages(baseUrl, activeTid, { silent: true });
+          }
         } else if (
           evt.type === "task" ||
           evt.type === "approval" ||
@@ -722,12 +779,24 @@ export function useWeaveStore() {
           evt.type === "deletion"
         ) {
           void syncWorkspaceData(baseUrl, { silent: true });
+          const activeTid = selectedTaskIdRef.current;
+          if (
+            activeTid &&
+            evt.type !== "deletion" &&
+            (!evt.taskId || evt.taskId === activeTid)
+          ) {
+            void refreshTaskMessages(baseUrl, activeTid, { silent: true });
+          }
         }
       },
       onReconnect: () => {
         if (disposed || !isAuthenticatedRef.current) return;
         void syncWorkspaceData(baseUrl, { silent: true });
         void refreshDeptPlugins(baseUrl);
+        const activeTid = selectedTaskIdRef.current;
+        if (activeTid) {
+          void refreshTaskMessages(baseUrl, activeTid, { silent: true });
+        }
       },
       onAuthExpired: () => {
         if (disposed || !isAuthenticatedRef.current) return;
@@ -747,6 +816,7 @@ export function useWeaveStore() {
   }, [
     isAuthenticated,
     refreshDeptPlugins,
+    refreshTaskMessages,
     resetSessionState,
     settings.wanhuanApiBaseUrl,
     showToast,
@@ -1052,6 +1122,11 @@ export function useWeaveStore() {
           return next;
         });
         setApprovals((prev) => prev.filter((a) => a.taskId !== taskId));
+        setMessagesByTask((prev) => {
+          const next = { ...prev };
+          delete next[taskId];
+          return next;
+        });
         showToast(settings.language === "en-US" ? "Task deleted" : "任务已删除");
       } catch (err) {
         showToast(err instanceof Error ? err.message : "删除任务失败");
@@ -1075,6 +1150,9 @@ export function useWeaveStore() {
           setTasks((prev) =>
             prev.map((t) => (t.id === res.task!.id ? res.task! : t)),
           );
+          void refreshTaskMessages(settings.wanhuanApiBaseUrl, res.task.id, {
+            silent: true,
+          });
         }
         const conn = kernelConnRef.current;
         if (conn?.running && conn.url) {
@@ -1089,7 +1167,7 @@ export function useWeaveStore() {
         showToast(err instanceof Error ? err.message : "审批操作失败");
       }
     },
-    [settings.language, settings.wanhuanApiBaseUrl, showToast],
+    [refreshTaskMessages, settings.language, settings.wanhuanApiBaseUrl, showToast],
   );
 
   const confirmRejectItem = useCallback(
@@ -1108,6 +1186,9 @@ export function useWeaveStore() {
           setTasks((prev) =>
             prev.map((t) => (t.id === res.task!.id ? res.task! : t)),
           );
+          void refreshTaskMessages(settings.wanhuanApiBaseUrl, res.task.id, {
+            silent: true,
+          });
         }
         setRejectingApprovalId(null);
         const conn = kernelConnRef.current;
@@ -1123,7 +1204,7 @@ export function useWeaveStore() {
         showToast(err instanceof Error ? err.message : "打回操作失败");
       }
     },
-    [settings.language, settings.wanhuanApiBaseUrl, showToast],
+    [refreshTaskMessages, settings.language, settings.wanhuanApiBaseUrl, showToast],
   );
 
   const installPlugin = useCallback(
@@ -1255,6 +1336,9 @@ export function useWeaveStore() {
           prev.map((t) => (t.id === updated.id ? updated : t)),
         );
         setSelectedPhaseIndex(Math.max(0, updated.phases.length - 1));
+        void refreshTaskMessages(settings.wanhuanApiBaseUrl, updated.id, {
+          silent: true,
+        });
 
         let forwarded = false;
         if (
@@ -1303,6 +1387,7 @@ export function useWeaveStore() {
     },
     [
       kernelStatus?.kernelOnline,
+      refreshTaskMessages,
       selectedTask,
       settings.language,
       settings.wanhuanApiBaseUrl,
@@ -1414,6 +1499,11 @@ export function useWeaveStore() {
     [settings.language, settings.wanhuanApiBaseUrl, showToast, syncWorkspaceData],
   );
 
+  const selectedTaskMessages = useMemo(
+    () => (selectedTask ? messagesByTask[selectedTask.id] ?? [] : []),
+    [messagesByTask, selectedTask],
+  );
+
   return {
     members,
     currentUserId,
@@ -1446,6 +1536,9 @@ export function useWeaveStore() {
     canManageDepartments,
     tasks,
     approvals,
+    messagesByTask,
+    selectedTaskMessages,
+    isLoadingMessages,
     settings,
     pendingMyApprovalCount,
     toastMsg,

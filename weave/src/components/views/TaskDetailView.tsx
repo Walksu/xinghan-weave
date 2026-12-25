@@ -1,9 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
-  ChevronDown,
-  ChevronRight,
   Cpu,
+  MessageSquareText,
   Pause,
   Play,
   Square,
@@ -11,25 +10,36 @@ import {
 } from "lucide-react";
 import { useI18n } from "../../services/i18n";
 import type { KernelStatus } from "../../services/kernelClient";
-import type { Member, TaskVisibility, WeaveTask } from "../../types/weave";
+import type {
+  ApprovalItem,
+  Member,
+  TaskVisibility,
+  WeaveMessage,
+  WeaveTask,
+} from "../../types/weave";
+import { ChatMessage } from "../chat/ChatMessage";
+import { InlineApprovalCard } from "../chat/InlineApprovalCard";
+import { InlineDiffCard } from "../chat/InlineDiffCard";
+import { ToolEventRow } from "../chat/ToolEventRow";
 import { AvatarStack, MemberAvatar } from "../ui/MemberAvatar";
 import { StatusPill } from "../ui/StatusPill";
 
 interface TaskDetailViewProps {
   task: WeaveTask;
+  messages: WeaveMessage[];
+  isLoadingMessages: boolean;
+  approvals: ApprovalItem[];
   members: Member[];
   currentUser: Member;
-  selectedPhaseIndex: number;
-  expandedTraces: Record<string, boolean>;
   kernelStatus: KernelStatus | null;
   activeLlmModel: string;
   onPauseTask: (taskId: string) => void;
   onResumeTask: (taskId: string) => void;
   onInterruptTask: (taskId: string) => void;
-  onSelectPhase: (idx: number) => void;
-  onToggleTrace: (key: string) => void;
   onUpdateVisibility: (taskId: string, visibility: TaskVisibility) => void;
   onDeleteTask: (taskId: string) => void;
+  onApproveApproval: (approvalId: string) => void;
+  onRejectApproval: (approvalId: string, note: string) => void;
   onSendComposer: (text: string, model: string) => void;
 }
 
@@ -81,23 +91,25 @@ const EXECUTION_STATE_META: Record<
 
 export function TaskDetailView({
   task,
+  messages,
+  isLoadingMessages,
+  approvals,
   members,
   currentUser,
-  selectedPhaseIndex,
-  expandedTraces,
   kernelStatus,
   activeLlmModel,
   onPauseTask,
   onResumeTask,
   onInterruptTask,
-  onSelectPhase,
-  onToggleTrace,
   onUpdateVisibility,
   onDeleteTask,
+  onApproveApproval,
+  onRejectApproval,
   onSendComposer,
 }: TaskDetailViewProps) {
   const [composerText, setComposerText] = useState("");
-  const [activeFileIdx, setActiveFileIdx] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickBottomRef = useRef(true);
   const { t } = useI18n();
   const effectiveModel = kernelStatus?.llmModel || activeLlmModel || "auto";
 
@@ -106,19 +118,37 @@ export function TaskDetailView({
     [members],
   );
 
+  const approvalById = useMemo(
+    () => Object.fromEntries(approvals.map((a) => [a.id, a])),
+    [approvals],
+  );
+
   const assignee = memberMap[task.assigneeId];
   const collaborators = task.collaboratorIds
     .map((id) => memberMap[id])
     .filter(Boolean) as Member[];
 
-  const safePhaseIdx = Math.min(
-    selectedPhaseIndex,
-    Math.max(0, task.phases.length - 1),
-  );
+  useEffect(() => {
+    stickBottomRef.current = true;
+  }, [task.id]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !stickBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [task.id, messages.length]);
+
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickBottomRef.current = distance < 80;
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!composerText.trim()) return;
+    stickBottomRef.current = true;
     onSendComposer(composerText, effectiveModel);
     setComposerText("");
   };
@@ -226,9 +256,13 @@ export function TaskDetailView({
         </div>
       </div>
 
-      {/* Scrollable Timeline */}
-      <div className="flex-1 overflow-y-auto px-[clamp(16px,4vw,48px)] py-5">
-        <div className="w-full max-w-[1040px] mx-auto space-y-5">
+      {/* Scrollable Conversation Thread (renders ONLY weave_messages) */}
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="flex-1 overflow-y-auto px-[clamp(16px,4vw,48px)] py-5"
+      >
+        <div className="w-full max-w-[920px] mx-auto space-y-4">
           {(task.repoPath || task.ohConversationId) && (
             <div className="flex items-center justify-between gap-3 flex-wrap text-[11px] text-[#686864] bg-[#FAFAF9] border border-[#E8E8E5] rounded-lg px-3 py-1.5">
               {task.repoPath && (
@@ -248,254 +282,75 @@ export function TaskDetailView({
             </div>
           )}
 
-          {/* Horizontal Phase Stepper */}
-          <div className="codex-card px-2.5 py-2 bg-[#FAFAF9]">
-            <div className="flex items-center gap-1 flex-wrap">
-              {task.phases.map((p, idx) => {
-                const isSelected = safePhaseIdx === idx;
+          {isLoadingMessages && messages.length === 0 ? (
+            <div className="py-12 text-center text-[13px] text-[#989892]">
+              {t("正在加载对话记录...", "Loading conversation...")}
+            </div>
+          ) : messages.length === 0 ? (
+            <div
+              data-testid="empty-thread-state"
+              className="py-16 flex flex-col items-center justify-center text-center gap-2 text-[#989892]"
+            >
+              <div className="w-10 h-10 rounded-full bg-[#F4F4F2] border border-[#E8E8E5] flex items-center justify-center">
+                <MessageSquareText className="w-5 h-5 text-[#686864]" />
+              </div>
+              <div className="text-[13.5px] font-medium text-[#3F3F3C]">
+                {t("暂无对话消息记录", "No conversation messages yet")}
+              </div>
+              <p className="text-[12px] max-w-md m-0">
+                {t(
+                  "此任务尚未产生持久化对话消息。您可以在下方输入框发送补充要求或纠偏指令开始对话。",
+                  "No persisted messages exist for this task yet. Send a message below to start the thread.",
+                )}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {messages.map((msg) => {
+                if (msg.role === "tool") {
+                  return <ToolEventRow key={msg.id} message={msg} />;
+                }
+                if (msg.role === "diff") {
+                  return <InlineDiffCard key={msg.id} message={msg} />;
+                }
+                if (msg.role === "approval") {
+                  const apprId =
+                    typeof msg.metadata?.approvalId === "string"
+                      ? msg.metadata.approvalId
+                      : "";
+                  return (
+                    <InlineApprovalCard
+                      key={msg.id}
+                      message={msg}
+                      approval={apprId ? approvalById[apprId] : undefined}
+                      currentUserId={currentUser.id}
+                      onApprove={onApproveApproval}
+                      onReject={onRejectApproval}
+                    />
+                  );
+                }
+                const senderMember = msg.senderId
+                  ? memberMap[msg.senderId]
+                  : members.find((m) => m.name === msg.senderName);
                 return (
-                  <div key={p.key} className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => onSelectPhase(idx)}
-                      className={`shrink-0 flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11.5px] transition ${
-                        isSelected
-                          ? "bg-white border border-[#D8D8D3] font-medium text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                          : "text-[#686864] hover:bg-[#F0F0ED] border border-transparent"
-                      }`}
-                    >
-                      {p.status === "done" ? (
-                        <span className="w-3.5 h-3.5 rounded-full bg-[#141413] text-white flex items-center justify-center text-[9px]">
-                          ✓
-                        </span>
-                      ) : p.status === "active" ? (
-                        <span className="w-3.5 h-3.5 rounded-full bg-[#EFF6FF] border border-[#2563EB] flex items-center justify-center">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] animate-pulse-dot" />
-                        </span>
-                      ) : (
-                        <span className="w-3.5 h-3.5 rounded-full bg-white border border-[#D4D4CE] text-[#989892] flex items-center justify-center text-[9px]">
-                          {idx + 1}
-                        </span>
-                      )}
-                      <span>{p.label}</span>
-                    </button>
-                    {idx < task.phases.length - 1 && (
-                      <span className="text-[#D4D4CE] text-[11px] shrink-0">→</span>
-                    )}
-                  </div>
+                  <ChatMessage
+                    key={msg.id}
+                    message={msg}
+                    senderMember={senderMember}
+                    isCurrentUser={
+                      Boolean(msg.senderId) && msg.senderId === currentUser.id
+                    }
+                  />
                 );
               })}
-            </div>
-          </div>
-
-          {/* Vertical Hairline Timeline */}
-          <div className="relative pl-5 space-y-3.5 before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-px before:bg-[#E8E8E5]">
-            {task.phases.map((p, idx) => {
-              const traceKey = `${task.id}_${p.key}`;
-              const isExpanded = Boolean(expandedTraces[traceKey]);
-              const isSelected = safePhaseIdx === idx;
-              const nodeStyle =
-                p.status === "done"
-                  ? "bg-[#141413] border-[#141413]"
-                  : p.status === "active"
-                    ? "bg-white border-[#2563EB] ring-2 ring-[#EFF6FF]"
-                    : "bg-white border-[#D4D4CE]";
-              const actorMember = members.find((m) => m.name === p.actorName);
-
-              return (
-                <div key={p.key} className="relative">
-                  <span
-                    className={`absolute -left-5 top-4 w-[15px] h-[15px] rounded-full border-2 ${nodeStyle}`}
-                  />
-                  <div
-                    className={`codex-card codex-card-interactive p-4 sm:p-5 ${
-                      isSelected ? "border-[#C8C8C2]" : ""
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onSelectPhase(idx)}
-                          className="text-[13px] font-semibold text-[#141413] hover:underline"
-                        >
-                          {p.label}
-                        </button>
-                        <span className="text-[11px] font-mono-code text-[#989892]">
-                          {p.time}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2.5 text-[11px] text-[#989892] font-mono-code">
-                        {p.actorName && (
-                          <span className="inline-flex items-center gap-1 font-sans text-[#686864]">
-                            {actorMember && (
-                              <MemberAvatar member={actorMember} size="xs" />
-                            )}
-                            <span>{p.actorName}</span>
-                          </span>
-                        )}
-                        <span>{p.duration}</span>
-                        {p.tokens !== "-" && p.tokens !== "0" && (
-                          <span>· {p.tokens} tok</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <p className="mt-2 text-[13px] text-[#3F3F3C] leading-relaxed">
-                      {p.summary}
-                    </p>
-
-                    <div className="mt-3 flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2">
-                        {p.traces.length > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => onToggleTrace(traceKey)}
-                            className="text-[11px] font-medium text-[#686864] hover:text-[#141413] inline-flex items-center gap-1"
-                          >
-                            {isExpanded ? (
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            ) : (
-                              <ChevronRight className="w-3.5 h-3.5" />
-                            )}
-                            <span>
-                              {isExpanded
-                                ? t("收起执行轨迹", "Hide trace")
-                                : t(
-                                    `展开执行轨迹 (${p.traces.length})`,
-                                    `Show trace (${p.traces.length})`,
-                                  )}
-                            </span>
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-[#989892]">
-                            {t("等待上游门禁放行", "Waiting for upstream gate")}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {isExpanded && (
-                      <div className="mt-3 pt-2.5 border-t border-[#F0F0ED] space-y-1.5">
-                        {p.traces.map((tr, ti) => (
-                          <div
-                            key={ti}
-                            className="flex items-start justify-between gap-3 text-[11px] font-mono-code bg-[#F9F9F8] border border-[#EFEFED] rounded-md px-2.5 py-1.5"
-                          >
-                            <div className="min-w-0">
-                              <span className="text-[#141413] font-medium">
-                                {tr.tool}
-                              </span>
-                              <span className="text-[#686864] ml-2">{tr.detail}</span>
-                            </div>
-                            <span className="text-[#989892] shrink-0">{tr.ms}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Real Headless OpenHands CodePatch Diff Preview */}
-          {task.codeArtifact && (
-            <div className="codex-card overflow-hidden">
-              <div className="px-4 py-3 border-b border-[#E8E8E5] bg-[#FAFAF9] flex items-center justify-between gap-3 flex-wrap">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[12.5px] font-semibold text-[#141413]">
-                    {t("代码改动摘要", "Code Changes")}
-                  </span>
-                  <span className="font-mono-code text-[11px] px-2 py-0.5 rounded-full bg-[#ECFDF3] text-[#15803D] border border-[#BBF7D0]">
-                    {task.codeArtifact.testStatus}
-                  </span>
-                  <span className="font-mono-code text-[11px] text-[#686864]">
-                    {task.diffStats}
-                  </span>
-                </div>
-                <span className="font-mono-code text-[10.5px] text-[#989892]">
-                  {task.codeArtifact.artifactId}
-                </span>
-              </div>
-
-              {task.codeArtifact.summary && (
-                <div className="px-4 py-2.5 text-[12.5px] text-[#3F3F3C] border-b border-[#EFEFED]">
-                  {task.codeArtifact.summary}
-                </div>
-              )}
-
-              {task.codeArtifact.files.length > 0 && (() => {
-                const safeFileIdx = Math.min(
-                  activeFileIdx,
-                  task.codeArtifact.files.length - 1,
-                );
-                const activeFile = task.codeArtifact.files[safeFileIdx];
-                const fileLines = activeFile?.lines ?? [];
-                return (
-                  <div>
-                    <div className="px-3 py-2 border-b border-[#EFEFED] flex items-center gap-1.5 overflow-x-auto bg-white">
-                      {task.codeArtifact.files.map((f, fi) => (
-                        <button
-                          key={f.name}
-                          type="button"
-                          onClick={() => setActiveFileIdx(fi)}
-                          className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-mono-code border transition ${
-                            safeFileIdx === fi
-                              ? "bg-[#F4F4F2] border-[#D6D6D1] text-[#141413] font-medium"
-                              : "border-transparent text-[#686864] hover:bg-[#FAFAF9]"
-                          }`}
-                        >
-                          {f.name} <span className="text-[#989892]">{f.stats}</span>
-                        </button>
-                      ))}
-                    </div>
-                    {fileLines.length > 0 ? (
-                      <pre className="p-3 overflow-x-auto text-[11.5px] font-mono-code leading-relaxed m-0 bg-white">
-                        {fileLines.map((ln, li) => {
-                          const isMetaLine =
-                            ln.type === "ctx" &&
-                            (ln.text.startsWith("@@") ||
-                              ln.text.startsWith("---") ||
-                              ln.text.startsWith("+++") ||
-                              ln.text.startsWith("["));
-                          return (
-                            <div
-                              key={li}
-                              className={
-                                ln.type === "add"
-                                  ? "diff-add px-2 rounded-sm"
-                                  : ln.type === "del"
-                                    ? "diff-del px-2 rounded-sm"
-                                    : isMetaLine
-                                      ? "px-2 text-[#1D4ED8] bg-[#F8FAFC] rounded-sm"
-                                      : "px-2 text-[#686864]"
-                              }
-                            >
-                              {ln.text}
-                            </div>
-                          );
-                        })}
-                      </pre>
-                    ) : (
-                      <div className="px-4 py-3 text-[11.5px] font-mono-code text-[#686864] bg-white">
-                        {t(
-                          "暂无文本行差异（文件可能为空、已删除元信息或二进制变更）",
-                          "No text diff lines (empty, deleted metadata, or binary change)",
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
             </div>
           )}
         </div>
       </div>
 
-      {/* Bottom Composer stamped with active simulated identity */}
+      {/* Bottom Composer */}
       <div className="shrink-0 border-t border-[#E8E8E5] bg-white px-[clamp(16px,4vw,48px)] py-3">
-        <form onSubmit={handleSubmit} className="w-full max-w-[1040px] mx-auto">
+        <form onSubmit={handleSubmit} className="w-full max-w-[920px] mx-auto">
           <div className="rounded-xl border border-[#DFDFDB] bg-white focus-within:border-[#141413] transition-colors p-2.5">
             <textarea
               rows={2}
@@ -525,7 +380,10 @@ export function TaskDetailView({
                 {task.agentType === "openhands_coder" && (
                   <span
                     className="inline-flex items-center gap-1 text-[11px] font-mono-code text-[#3F3F3C] bg-[#F7F7F5] border border-[#E5E5E1] rounded-full px-2.5 py-1"
-                    title={t("当前内核配置的编码模型", "Active model configured for weave-kernel")}
+                    title={t(
+                      "当前内核配置的编码模型",
+                      "Active model configured for weave-kernel",
+                    )}
                   >
                     <span>{effectiveModel}</span>
                   </span>
@@ -542,7 +400,7 @@ export function TaskDetailView({
               <button
                 type="submit"
                 className="codex-btn-primary w-7 h-7 rounded-full flex items-center justify-center shrink-0"
-                title="发送指令"
+                title={t("发送指令", "Send")}
               >
                 <ArrowUp className="w-3.5 h-3.5" />
               </button>

@@ -27,6 +27,7 @@ from event_translator import (
     build_code_artifact,
     extract_error_summary,
     extract_execution_status,
+    extract_messages_from_events,
     summarize_events_to_traces,
 )
 from process_manager import (
@@ -958,6 +959,7 @@ class KernelTestCase(unittest.TestCase):
                         ": ping\n\n"
                         'event: phase\ndata: {"type":"phase","action":"upserted","entityId":"wt_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:00Z"}\n\n'
                         'event: dept_plugin\ndata: {"type":"dept_plugin","action":"updated","entityId":"code_general","taskId":null,"deptId":"code_general","ts":"2026-12-23T05:00:01Z"}\n\n'
+                        'event: message\ndata: {"type":"message","action":"created","entityId":"wm_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:01Z"}\n\n'
                         'event: task\ndata: {"type":"task","action":"created","entityId":"wt_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:02Z"}\n\n'
                         'event: approval\ndata: {"type":"approval","action":"created","entityId":"wa_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:03Z"}\n\n'
                         'event: feedback\ndata: {"type":"feedback","action":"added","entityId":"wt_1","taskId":"wt_1","deptId":"code_general","ts":"2026-12-23T05:00:04Z"}\n\n'
@@ -1264,6 +1266,97 @@ class KernelTestCase(unittest.TestCase):
         finally:
             s1.close()
             s2.close()
+
+    def test_extract_messages_and_worker_idempotent_sync(self):
+        events = [
+            {"id": "e0", "kind": "ConversationStateUpdateEvent", "key": "execution_status", "value": "running"},
+            {"id": "e1", "kind": "MessageEvent", "source": "user", "llm_message": {"content": "prompt from weave"}},
+            {
+                "id": "e2",
+                "kind": "MessageEvent",
+                "source": "agent",
+                "llm_message": {"content": [{"type": "text", "text": "Inspecting repository now."}]},
+            },
+            {
+                "id": "e3",
+                "kind": "ActionEvent",
+                "source": "agent",
+                "tool_name": "terminal",
+                "action": {"kind": "CmdRunAction", "command": "pytest -q", "thought": "Run tests"},
+            },
+            {
+                "id": "e4",
+                "kind": "ObservationEvent",
+                "tool_name": "terminal",
+                "observation": {"output": "3 passed in 0.2s", "exit_code": 0},
+            },
+            {
+                "id": "e5",
+                "kind": "AgentErrorEvent",
+                "tool_name": "file_editor",
+                "error": "line not found",
+            },
+            {
+                "id": "e6",
+                "kind": "ActionEvent",
+                "source": "agent",
+                "tool_name": "finish",
+                "action": {"kind": "FinishAction", "message": "All checks passed."},
+            },
+        ]
+        mapped = extract_messages_from_events("conv-msg-1", events)
+        # User message & state update skipped; 5 items kept (agent msg, action, obs, error, finish)
+        self.assertEqual(len(mapped), 5)
+        self.assertEqual([m["role"] for m in mapped], ["assistant", "tool", "tool", "system", "assistant"])
+        self.assertEqual(mapped[0]["content"], "Inspecting repository now.")
+        self.assertEqual(mapped[1]["metadata"]["command"], "pytest -q")
+        self.assertEqual(mapped[2]["metadata"]["exitCode"], 0)
+        self.assertEqual(mapped[3]["metadata"]["level"], "error")
+        self.assertEqual(mapped[4]["content"], "All checks passed.")
+        self.assertTrue(all(m["sourceEventId"].startswith("oh:conv-msg-1:") for m in mapped))
+
+        # Verify worker syncs each event once across repeated polls and emits final + diff on finish
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            (repo / "a.py").write_text("x = 2\n", encoding="utf-8")
+            cfg = _make_cfg(tmp)
+            cloud = MagicMock()
+            cloud.get_me.return_value = {"id": "U1"}
+            adapter = MagicMock()
+            adapter.start_conversation.return_value = {"id": "conv-msg-1"}
+            adapter.get_conversation.return_value = {"id": "conv-msg-1", "execution_status": "running"}
+            adapter.search_events.return_value = {"items": events}
+
+            worker = KernelWorker(cfg, cloud, adapter)
+            task = {
+                "id": "wt_sync_msg",
+                "title": "Sync Msg Task",
+                "deptId": "code_general",
+                "agentType": "openhands_coder",
+                "repoPath": str(repo),
+                "assigneeId": "U1",
+            }
+            self.assertTrue(worker.dispatch_one(task))
+            worker.poll_active()
+            first_count = cloud.post_message.call_count
+            self.assertEqual(first_count, 5)
+
+            # Second poll with identical events must NOT re-post any message
+            worker.poll_active()
+            self.assertEqual(cloud.post_message.call_count, first_count)
+
+            # Finishing posts final assistant summary + diff card
+            adapter.get_conversation.return_value = {"id": "conv-msg-1", "execution_status": "finished"}
+            adapter.get_final_response.return_value = "Updated a.py successfully."
+            adapter.git_changes.return_value = [{"path": "a.py", "status": "UPDATED"}]
+            adapter.git_diff.return_value = {"original": "x = 1\n", "modified": "x = 2\n"}
+            worker.poll_active()
+            posted_roles = [c.kwargs["role"] for c in cloud.post_message.call_args_list[first_count:]]
+            self.assertEqual(posted_roles, ["assistant", "diff"])
+            diff_meta = cloud.post_message.call_args_list[-1].kwargs["metadata"]
+            self.assertEqual(diff_meta["kind"], "code_patch")
+            self.assertTrue(diff_meta["files"])
 
 
 if __name__ == "__main__":

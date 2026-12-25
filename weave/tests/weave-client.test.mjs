@@ -940,4 +940,102 @@ test("wakeKernel sends POST /wake with X-Weave-Kernel-Token and useWeaveStore re
   assert.ok(storeSrc.includes("syncPendingRef"));
   assert.ok(storeSrc.includes("syncGenerationRef"));
   assert.ok(storeSrc.includes("wakeKernel(conn)"));
+  assert.ok(storeSrc.includes('evt.type === "message"'));
+  assert.ok(storeSrc.includes("refreshTaskMessages"));
+});
+
+test("fetchWeaveTaskMessages and postWeaveTaskMessage send expected routes and params", async () => {
+  const auth = await loadTsModule("src/services/wanhuanAuth.ts");
+  const api = await loadTsModule("src/services/weaveApi.ts");
+  auth.saveTokens("tok_msg", "ref_msg");
+
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({
+      url: String(url),
+      method: init.method,
+      body: init.body ? JSON.parse(init.body) : null,
+    });
+    return new Response(
+      JSON.stringify({ success: true, data: { items: [], lastId: null, hasMore: false } }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  await api.fetchWeaveTaskMessages("https://122.51.249.16", "wt_msg_1", {
+    afterId: 12,
+    limit: 100,
+  });
+  await api.postWeaveTaskMessage("https://122.51.249.16", "wt_msg_1", {
+    role: "user",
+    content: "Hello thread",
+    sourceEventId: "ui:msg:1",
+  });
+
+  assert.equal(
+    calls[0].url,
+    "https://122.51.249.16/api/weave/tasks/wt_msg_1/messages?after_id=12&limit=100",
+  );
+  assert.equal(calls[0].method, "GET");
+  assert.equal(
+    calls[1].url,
+    "https://122.51.249.16/api/weave/tasks/wt_msg_1/messages",
+  );
+  assert.equal(calls[1].method, "POST");
+  assert.equal(calls[1].body.sourceEventId, "ui:msg:1");
+  assert.equal(calls[1].body.content, "Hello thread");
+});
+
+test("groupTasksByRecency groups tasks into today/yesterday/earlier accurately", async () => {
+  const { groupTasksByRecency } = await loadTsModule("src/utils/taskGrouping.ts");
+  const now = new Date(2026, 11, 25, 15, 0, 0).getTime(); // 2026-12-25 15:00 local
+  const tasks = [
+    { id: "t_old", updatedAtIso: new Date(2026, 11, 20, 10, 0, 0).toISOString() },
+    { id: "t_yest", updatedAtIso: new Date(2026, 11, 24, 22, 0, 0).toISOString() },
+    { id: "t_today_1", updatedAtIso: new Date(2026, 11, 25, 9, 0, 0).toISOString() },
+    { id: "t_today_2", updatedAtIso: new Date(2026, 11, 25, 14, 30, 0).toISOString() },
+  ];
+
+  const groups = groupTasksByRecency(tasks, now);
+  assert.deepEqual(
+    groups.map((g) => g.key),
+    ["today", "yesterday", "earlier"],
+  );
+  assert.deepEqual(
+    groups[0].tasks.map((t) => t.id),
+    ["t_today_2", "t_today_1"],
+  );
+  assert.deepEqual(groups[1].tasks.map((t) => t.id), ["t_yest"]);
+  assert.deepEqual(groups[2].tasks.map((t) => t.id), ["t_old"]);
+});
+
+test("Sidebar defaults recentScope to mine and TaskDetailView renders only weave_messages", () => {
+  const sidebarSrc = fs.readFileSync(
+    path.join(rootDir, "src/components/layout/Sidebar.tsx"),
+    "utf8",
+  );
+  assert.ok(sidebarSrc.includes('useState<"mine" | "shared">("mine")'));
+  assert.ok(sidebarSrc.includes("groupTasksByRecency"));
+
+  const detailSrc = fs.readFileSync(
+    path.join(rootDir, "src/components/views/TaskDetailView.tsx"),
+    "utf8",
+  );
+  assert.ok(detailSrc.includes("ChatMessage"));
+  assert.ok(detailSrc.includes("ToolEventRow"));
+  assert.ok(detailSrc.includes("InlineDiffCard"));
+  assert.ok(detailSrc.includes("InlineApprovalCard"));
+  assert.ok(detailSrc.includes("empty-thread-state"));
+  // Strictly enforce A2: never synthesize fallback thread rows from task.phases
+  assert.equal(detailSrc.includes("task.phases"), false);
+  assert.equal(detailSrc.includes("localhost:3000"), false);
+
+  const mdSrc = fs.readFileSync(
+    path.join(rootDir, "src/components/chat/MarkdownRenderer.tsx"),
+    "utf8",
+  );
+  assert.ok(mdSrc.includes("rehypeSanitize"));
+  assert.ok(mdSrc.includes("MARKDOWN_SANITIZE_SCHEMA"));
+  assert.equal(mdSrc.includes('"style"'), false);
+  assert.equal(mdSrc.includes('"data:"'), false);
 });

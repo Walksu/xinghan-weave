@@ -12,6 +12,7 @@ Features:
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 import time
@@ -24,6 +25,7 @@ from event_translator import (
     build_code_artifact,
     extract_error_summary,
     extract_execution_status,
+    extract_messages_from_events,
     summarize_events_to_traces,
 )
 from weave_client import WeaveCloudClient
@@ -139,6 +141,58 @@ class KernelWorker:
         except Exception as e:
             logger.warning("upsert_phase failed for %s: %s", task_id, e)
             return False
+
+    def _safe_post_message(
+        self,
+        task_id: str,
+        *,
+        role: str,
+        content: str,
+        sender_name: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        source_event_id: str | None = None,
+    ) -> bool:
+        try:
+            self.cloud.post_message(
+                task_id,
+                role=role,
+                content=content,
+                sender_name=sender_name,
+                metadata=metadata,
+                source_event_id=source_event_id,
+            )
+            return True
+        except Exception as e:
+            logger.warning("post_message failed for %s (%s): %s", task_id, source_event_id or role, e)
+            return False
+
+    def _sync_event_messages(self, task_id: str, conv_id: str, events: list[dict[str, Any]]) -> None:
+        msgs = extract_messages_from_events(conv_id, events)
+        if not msgs:
+            return
+        for msg in msgs:
+            src_id = str(msg.get("sourceEventId") or "")
+            if not src_id:
+                continue
+            with self._state_lock:
+                live = self._active_by_task.get(task_id)
+                if live is not None:
+                    synced: set[str] = live.setdefault("synced_event_ids", set())
+                    if src_id in synced:
+                        continue
+            ok = self._safe_post_message(
+                task_id,
+                role=str(msg["role"]),
+                content=str(msg.get("content") or ""),
+                sender_name=msg.get("senderName"),
+                metadata=msg.get("metadata"),
+                source_event_id=src_id,
+            )
+            if ok:
+                with self._state_lock:
+                    live = self._active_by_task.get(task_id)
+                    if live is not None:
+                        live.setdefault("synced_event_ids", set()).add(src_id)
 
     def _resume_if_needed(self, conv_id: str) -> None:
         try:
@@ -527,6 +581,7 @@ class KernelWorker:
             now = time.monotonic()
             status = extract_execution_status(info, events)
             traces = summarize_events_to_traces(events)
+            self._sync_event_messages(task_id, conv_id, events)
             cloud_task = (cloud_tasks_by_id or {}).get(task_id)
             cloud_state = str((cloud_task or {}).get("executionState") or "")
 
@@ -596,6 +651,32 @@ class KernelWorker:
                         "executionState": "awaiting_review",
                     },
                 )
+                if final_text and final_text.strip():
+                    fin_hash = hashlib.sha1(final_text.strip().encode("utf-8", errors="replace")).hexdigest()[:10]
+                    self._safe_post_message(
+                        task_id,
+                        role="assistant",
+                        sender_name="OpenHands Agent",
+                        content=final_text.strip()[:8000],
+                        metadata={"kind": "final_response", "diffStats": diff_stats},
+                        source_event_id=f"oh:{conv_id[:16]}:final:{fin_hash}",
+                    )
+                if isinstance(artifact, dict) and artifact.get("files"):
+                    diff_hash = hashlib.sha1(
+                        f"{diff_stats}|{len(artifact.get('files') or [])}|{artifact.get('artifactId')}".encode("utf-8")
+                    ).hexdigest()[:10]
+                    self._safe_post_message(
+                        task_id,
+                        role="diff",
+                        sender_name="OpenHands Diff",
+                        content=artifact.get("summary") or f"共修改 {len(changes)} 个文件（{diff_stats}）",
+                        metadata={
+                            "kind": "code_patch",
+                            "diffStats": diff_stats,
+                            **artifact,
+                        },
+                        source_event_id=f"oh:{conv_id[:16]}:diff:{diff_hash}",
+                    )
                 self._safe_upsert_phase(
                     task_id,
                     {

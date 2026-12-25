@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import hashlib
 import subprocess
 import sys
 from pathlib import Path
@@ -41,6 +42,172 @@ def extract_error_summary(events: list[dict[str, Any]]) -> str:
             if err:
                 return str(err)[:400]
     return ""
+
+
+def _extract_content_text(raw: Any) -> str:
+    if isinstance(raw, str):
+        return raw.strip()
+    if isinstance(raw, list):
+        parts: list[str] = []
+        for item in raw:
+            if isinstance(item, str):
+                if item.strip():
+                    parts.append(item.strip())
+            elif isinstance(item, dict):
+                txt = item.get("text")
+                if isinstance(txt, str) and txt.strip():
+                    parts.append(txt.strip())
+        return "\n".join(parts).strip()
+    return ""
+
+
+def _stable_event_id(conv_id: str, ev: dict[str, Any], idx: int, kind: str, content: str) -> str:
+    raw_id = str(ev.get("id") or ev.get("event_id") or "").strip()
+    if raw_id:
+        return f"oh:{conv_id[:16]}:{raw_id}"[:128]
+    digest = hashlib.sha1(
+        f"{conv_id}|{idx}|{kind}|{ev.get('source') or ''}|{content[:160]}".encode("utf-8", errors="replace")
+    ).hexdigest()[:16]
+    return f"oh:{conv_id[:16]}:h:{digest}"[:128]
+
+
+def extract_messages_from_events(
+    conversation_id: str,
+    events: list[dict[str, Any]],
+    *,
+    max_items: int = 120,
+) -> list[dict[str, Any]]:
+    """Map OpenHands Agent Server events into idempotent WEAVE message payloads.
+
+    Skips user messages (already persisted by WEAVE cloud endpoints) and state updates.
+    Returns payloads keyed by deterministic `sourceEventId` for deduplication.
+    """
+    out: list[dict[str, Any]] = []
+    for idx, ev in enumerate(events):
+        if not isinstance(ev, dict):
+            continue
+        kind = str(ev.get("kind") or "")
+        source = str(ev.get("source") or "").lower()
+
+        if kind == "ConversationStateUpdateEvent":
+            continue
+
+        # 1. Error events
+        if kind in ("AgentErrorEvent", "ConversationErrorEvent", "ServerErrorEvent"):
+            err = ev.get("error") or ev.get("detail") or ev.get("message") or "Agent error"
+            code = ev.get("code") or ev.get("tool_name") or ""
+            content = f"[{code}] {err}" if code else str(err)
+            out.append({
+                "role": "system",
+                "senderName": kind,
+                "content": content[:1200],
+                "metadata": {
+                    "kind": "error",
+                    "level": "error",
+                    "eventKind": kind,
+                    **({"code": str(code)[:64]} if code else {}),
+                },
+                "sourceEventId": _stable_event_id(conversation_id, ev, idx, kind, content),
+            })
+            continue
+
+        # 2. Agent MessageEvent (skip user source; already persisted by WEAVE)
+        if kind == "MessageEvent":
+            if source == "user":
+                continue
+            llm_msg = ev.get("llm_message")
+            raw_content = llm_msg.get("content") if isinstance(llm_msg, dict) else ev.get("message")
+            text = _extract_content_text(raw_content)
+            if not text:
+                continue
+            out.append({
+                "role": "assistant",
+                "senderName": "OpenHands Agent",
+                "content": text[:8000],
+                "metadata": {"kind": "message", "eventKind": kind},
+                "sourceEventId": _stable_event_id(conversation_id, ev, idx, kind, text),
+            })
+            continue
+
+        # 3. Tool ActionEvent (or legacy source=agent with action dict)
+        action = ev.get("action")
+        if source == "agent" and isinstance(action, dict):
+            tool = str(ev.get("tool_name") or action.get("kind") or "tool").strip()
+            thought_raw = action.get("thought") or ev.get("thought") or ""
+            thought = _extract_content_text(thought_raw)
+            if tool.lower() in ("finish", "finishaction"):
+                msg_text = str(action.get("message") or thought or "").strip()
+                if msg_text:
+                    out.append({
+                        "role": "assistant",
+                        "senderName": "OpenHands Agent",
+                        "content": msg_text[:8000],
+                        "metadata": {"kind": "finish", "eventKind": kind},
+                        "sourceEventId": _stable_event_id(conversation_id, ev, idx, f"{kind}:finish", msg_text),
+                    })
+                continue
+
+            command = str(action.get("command") or "").strip()
+            path = str(action.get("path") or "").strip()
+            summary = command or path or str(action.get("message") or action.get("url") or "").strip() or thought
+            if not summary:
+                continue
+            meta: dict[str, Any] = {
+                "kind": "tool_action",
+                "tool": tool[:64],
+                "status": "done",
+                "eventKind": kind,
+            }
+            if command:
+                meta["command"] = command[:800]
+            if path:
+                meta["path"] = path[:400]
+            if thought:
+                meta["thought"] = thought[:1200]
+            out.append({
+                "role": "tool",
+                "senderName": tool[:64],
+                "content": summary[:2000],
+                "metadata": meta,
+                "sourceEventId": _stable_event_id(conversation_id, ev, idx, f"{kind}:{tool}", summary),
+            })
+            continue
+
+        # 4. ObservationEvent (compact output for tool executions)
+        observation = ev.get("observation")
+        if kind == "ObservationEvent" and isinstance(observation, dict):
+            tool = str(ev.get("tool_name") or observation.get("kind") or "tool").strip()
+            raw_out = (
+                observation.get("output")
+                if observation.get("output") not in (None, "")
+                else observation.get("content")
+                if observation.get("content") not in (None, "")
+                else observation.get("message")
+            )
+            output_text = _extract_content_text(raw_out)
+            if not output_text:
+                continue
+            exit_code = observation.get("exit_code")
+            is_error = bool(observation.get("is_error")) or (exit_code is not None and exit_code != 0)
+            meta_obs: dict[str, Any] = {
+                "kind": "tool_observation",
+                "tool": tool[:64],
+                "status": "error" if is_error else "ok",
+                "isError": is_error,
+                "eventKind": kind,
+                "output": output_text[:2500],
+            }
+            if exit_code is not None:
+                meta_obs["exitCode"] = exit_code
+            out.append({
+                "role": "tool",
+                "senderName": tool[:64],
+                "content": output_text[:2000],
+                "metadata": meta_obs,
+                "sourceEventId": _stable_event_id(conversation_id, ev, idx, f"{kind}:{tool}", output_text),
+            })
+
+    return out[-max_items:]
 
 
 def summarize_events_to_traces(events: list[dict[str, Any]], max_items: int = 12) -> list[dict[str, str]]:

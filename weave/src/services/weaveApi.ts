@@ -3,7 +3,10 @@ import type {
   CreateTaskInput,
   Department,
   DepartmentPluginInput,
+  PostWeaveMessageInput,
   TaskVisibility,
+  WeaveMessage,
+  WeaveMessagesResponse,
   WeaveTask,
 } from "../types/weave";
 import { authorizedJsonFetch } from "./wanhuanAuth";
@@ -86,6 +89,41 @@ export async function sendWeaveTaskFeedback(
     {
       method: "POST",
       body: JSON.stringify({ text, model }),
+    },
+  );
+}
+
+export async function fetchWeaveTaskMessages(
+  baseUrl: string,
+  taskId: string,
+  options: { afterId?: number; limit?: number } = {},
+): Promise<WeaveMessagesResponse> {
+  const params = new URLSearchParams();
+  if (typeof options.afterId === "number" && options.afterId > 0) {
+    params.set("after_id", String(options.afterId));
+  }
+  if (typeof options.limit === "number" && options.limit > 0) {
+    params.set("limit", String(options.limit));
+  }
+  const qs = params.toString();
+  return authorizedJsonFetch<WeaveMessagesResponse>(
+    baseUrl,
+    `/api/weave/tasks/${encodeURIComponent(taskId)}/messages${qs ? `?${qs}` : ""}`,
+    { method: "GET" },
+  );
+}
+
+export async function postWeaveTaskMessage(
+  baseUrl: string,
+  taskId: string,
+  input: PostWeaveMessageInput,
+): Promise<WeaveMessage> {
+  return authorizedJsonFetch<WeaveMessage>(
+    baseUrl,
+    `/api/weave/tasks/${encodeURIComponent(taskId)}/messages`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
     },
   );
 }

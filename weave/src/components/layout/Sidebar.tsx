@@ -16,9 +16,11 @@ import {
   Settings,
   Shield,
   Sparkles,
+  Trash2,
   Wrench,
 } from "lucide-react";
 import { localizeDeptName, useI18n } from "../../services/i18n";
+import { groupTasksByRecency } from "../../utils/taskGrouping";
 import type { ActiveView, Department, Member, WeaveTask } from "../../types/weave";
 import { MemberAvatar } from "../ui/MemberAvatar";
 
@@ -39,6 +41,7 @@ interface SidebarProps {
   onSelectGlobalNav: (view: "inbox" | "all" | "settings") => void;
   onSelectDept: (deptId: string) => void;
   onSelectTask: (taskId: string) => void;
+  onDeleteTask?: (taskId: string) => void;
 }
 
 const DEPT_ICONS: Record<string, typeof FileText> = {
@@ -75,8 +78,9 @@ export function Sidebar({
   onSelectGlobalNav,
   onSelectDept,
   onSelectTask,
+  onDeleteTask,
 }: SidebarProps) {
-  const [recentScope, setRecentScope] = useState<"mine" | "shared">("shared");
+  const [recentScope, setRecentScope] = useState<"mine" | "shared">("mine");
   const { isEn, t } = useI18n();
 
   const memberMap = useMemo(
@@ -95,6 +99,11 @@ export function Sidebar({
     }
     return tasks.filter((t) => t.visibility !== "private");
   }, [tasks, recentScope, currentUserId]);
+
+  const groupedRecentTasks = useMemo(
+    () => groupTasksByRecency(visibleRecentTasks),
+    [visibleRecentTasks],
+  );
 
   const deptTaskCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -252,42 +261,74 @@ export function Sidebar({
                 </button>
               </div>
             </div>
-            <div className="space-y-0.5">
-              {visibleRecentTasks.length === 0 ? (
+            <div className="space-y-2.5">
+              {groupedRecentTasks.length === 0 ? (
                 <div className="px-2.5 py-2 text-[11px] text-[#989892]">
                   {t("暂无对应任务", "No matching tasks")}
                 </div>
               ) : (
-                visibleRecentTasks.map((t) => {
-                  const isSelected =
-                    activeView === "task_detail" && selectedTaskId === t.id;
-                  const dotColor =
-                    t.status === "running"
-                      ? "bg-[#2563EB]"
-                      : t.status === "needs_approval"
-                        ? "bg-[#D97706]"
-                        : "bg-[#16A34A]";
-                  const assignee = memberMap[t.assigneeId];
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectTask(t.id);
-                        onCloseMobile();
-                      }}
-                      className={`nav-item ${isSelected ? "active" : ""} w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className={`w-1.5 h-1.5 rounded-full ${dotColor} shrink-0`} />
-                        <span className="text-[12px] text-[#3F3F3C] truncate">
-                          {t.title}
-                        </span>
-                      </span>
-                      {assignee && <MemberAvatar member={assignee} size="xs" />}
-                    </button>
-                  );
-                })
+                groupedRecentTasks.map((group) => (
+                  <div key={group.key} className="space-y-0.5">
+                    <div className="px-2.5 pt-0.5 pb-0.5 text-[10px] font-medium text-[#989892]">
+                      {isEn ? group.labelEn : group.labelZh}
+                    </div>
+                    {group.tasks.map((task) => {
+                      const isSelected =
+                        activeView === "task_detail" && selectedTaskId === task.id;
+                      const dotColor =
+                        task.status === "running"
+                          ? "bg-[#2563EB]"
+                          : task.status === "needs_approval"
+                            ? "bg-[#D97706]"
+                            : "bg-[#16A34A]";
+                      const assignee = memberMap[task.assigneeId];
+                      const canDelete = Boolean(
+                        onDeleteTask && task.creatorId === currentUserId,
+                      );
+                      return (
+                        <div
+                          key={task.id}
+                          className={`group nav-item ${isSelected ? "active" : ""} w-full px-2 py-1.5 flex items-center justify-between gap-1.5`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectTask(task.id);
+                              onCloseMobile();
+                            }}
+                            className="flex-1 min-w-0 text-left flex items-center gap-2"
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${dotColor} shrink-0`}
+                            />
+                            <span className="text-[12px] text-[#3F3F3C] truncate">
+                              {task.title}
+                            </span>
+                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onDeleteTask?.(task.id);
+                                }}
+                                title={t("删除任务", "Delete task")}
+                                aria-label={t("删除任务", "Delete task")}
+                                className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-[#989892] hover:text-[#B42318] hover:bg-[#FEF2F2] transition"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                            {assignee && (
+                              <MemberAvatar member={assignee} size="xs" />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))
               )}
             </div>
           </div>

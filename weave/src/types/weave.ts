@@ -146,6 +146,42 @@ export interface ApprovalItem {
   decidedAtIso?: string | null;
 }
 
+export type WeaveMessageRole =
+  | "user"
+  | "assistant"
+  | "tool"
+  | "system"
+  | "approval"
+  | "diff";
+
+export interface WeaveMessage {
+  id: string;
+  seqId: number;
+  taskId: string;
+  role: WeaveMessageRole;
+  senderId?: string | null;
+  senderName: string;
+  content: string;
+  metadata: Record<string, unknown>;
+  sourceEventId?: string | null;
+  createdAtIso?: string | null;
+  time: string;
+}
+
+export interface WeaveMessagesResponse {
+  items: WeaveMessage[];
+  lastId: number | null;
+  hasMore: boolean;
+}
+
+export interface PostWeaveMessageInput {
+  role?: WeaveMessageRole;
+  content: string;
+  senderName?: string;
+  metadata?: Record<string, unknown>;
+  sourceEventId?: string;
+}
+
 export interface CreateTaskInput {
   title: string;
   deptId: string;

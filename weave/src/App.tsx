@@ -92,6 +92,7 @@ export function App() {
           onSelectGlobalNav={store.selectGlobalNav}
           onSelectDept={store.selectDepartment}
           onSelectTask={store.openTask}
+          onDeleteTask={store.removeTask}
         />
 
         {store.activeView === "settings" ? (
@@ -147,19 +148,20 @@ export function App() {
         ) : store.selectedTask ? (
           <TaskDetailView
             task={store.selectedTask}
+            messages={store.selectedTaskMessages}
+            isLoadingMessages={store.isLoadingMessages}
+            approvals={store.approvals}
             members={store.members}
             currentUser={store.currentUser}
-            selectedPhaseIndex={store.selectedPhaseIndex}
-            expandedTraces={store.expandedTraces}
             kernelStatus={store.kernelStatus}
             activeLlmModel={store.settings.llmModel}
             onPauseTask={store.pauseKernelTask}
             onResumeTask={store.resumeKernelTask}
             onInterruptTask={store.interruptKernelTask}
-            onSelectPhase={store.selectPhase}
-            onToggleTrace={store.toggleTrace}
             onUpdateVisibility={store.updateTaskVisibility}
             onDeleteTask={store.removeTask}
+            onApproveApproval={store.approveItem}
+            onRejectApproval={store.confirmRejectItem}
             onSendComposer={store.sendComposerFeedback}
           />
         ) : (

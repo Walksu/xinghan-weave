@@ -109,6 +109,34 @@ class WeaveCloudClient:
     def upsert_phase(self, task_id: str, phase: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", f"/api/weave/tasks/{task_id}/phases", phase)
 
+    def list_messages(self, task_id: str, after_id: int | None = None, limit: int = 200) -> dict[str, Any]:
+        params = [f"limit={int(limit)}"]
+        if after_id is not None and int(after_id) > 0:
+            params.append(f"after_id={int(after_id)}")
+        qs = "&".join(params)
+        return self._request("GET", f"/api/weave/tasks/{task_id}/messages?{qs}") or {"items": []}
+
+    def post_message(
+        self,
+        task_id: str,
+        *,
+        role: str,
+        content: str,
+        sender_name: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        source_event_id: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "role": role,
+            "content": content,
+            "metadata": metadata or {},
+        }
+        if sender_name:
+            body["senderName"] = sender_name
+        if source_event_id:
+            body["sourceEventId"] = source_event_id[:128]
+        return self._request("POST", f"/api/weave/tasks/{task_id}/messages", body) or {}
+
     def add_feedback(self, task_id: str, text: str, model: str = "auto") -> dict[str, Any]:
         return self._request(
             "POST",
@@ -200,7 +228,7 @@ class WeaveSseClient:
     """Persistent SSE stream client for GET /api/weave/events/stream."""
 
     WAKE_EVENT_TYPES = frozenset({"task", "approval", "feedback", "deletion"})
-    IGNORED_EVENT_TYPES = frozenset({"phase", "dept_plugin"})
+    IGNORED_EVENT_TYPES = frozenset({"phase", "dept_plugin", "message"})
     _BACKOFF_STEPS = (1.0, 2.0, 4.0, 8.0, 15.0, 30.0)
     _AUTH_BACKOFF_STEPS = (1.0, 2.0, 4.0, 8.0, 15.0, 30.0, 60.0)
 
