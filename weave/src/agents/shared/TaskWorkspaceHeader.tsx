@@ -113,10 +113,10 @@ export function TaskWorkspaceHeader({
   return (
     <header
       data-testid="task-workspace-header"
-      className="h-14 shrink-0 border-b border-[#E8E8E5] dark:border-[#2E2E2A] bg-white dark:bg-[#1C1C1B] px-[clamp(16px,3.5vw,40px)] flex items-center justify-between gap-3"
+      className="h-14 shrink-0 border-b border-[#E8E8E5] dark:border-[#373e47] bg-white dark:bg-[#22272e] px-[clamp(16px,3.5vw,40px)] flex items-center justify-between gap-3"
     >
       <div className="flex items-center gap-2.5 min-w-0">
-        <h1 className="text-[15px] font-semibold text-[#141413] dark:text-[#F1F1EE] truncate">
+        <h1 className="text-[15px] font-semibold text-[#141413] dark:text-[#cdd9e5] truncate">
           {task.title}
         </h1>
         <StatusPill status={task.status} />
@@ -138,7 +138,7 @@ export function TaskWorkspaceHeader({
           onChange={(e) =>
             onUpdateVisibility(task.id, e.target.value as TaskVisibility)
           }
-          className="hidden sm:inline-block rounded-full border border-[#E5E5E1] dark:border-[#3F3F3A] bg-[#F7F7F5] dark:bg-[#262624] px-2.5 py-0.5 text-[11px] text-[#3F3F3C] dark:text-[#D2D2CC] focus:outline-none focus:border-[#141413] dark:focus:border-[#9A9A92] cursor-pointer"
+          className="hidden sm:inline-block rounded-full border border-[#E5E5E1] dark:border-[#444c56] bg-[#F7F7F5] dark:bg-[#2d333b] px-2.5 py-0.5 text-[11px] text-[#3F3F3C] dark:text-[#adbac7] focus:outline-none focus:border-[#141413] dark:focus:border-[#9A9A92] cursor-pointer"
         >
           <option value="cross_dept">{t("跨部门", "Cross-Dept")}</option>
           <option value="dept">{t("部门共享", "Dept")}</option>
@@ -153,7 +153,7 @@ export function TaskWorkspaceHeader({
           </div>
         )}
         {assignee && (
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[#686864] dark:text-[#A4A49D] bg-[#F7F7F5] dark:bg-[#262624] border border-[#E8E8E5] dark:border-[#2E2E2A] rounded-full pl-0.5 pr-2.5 py-0.5">
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[#686864] dark:text-[#909dab] bg-[#F7F7F5] dark:bg-[#2d333b] border border-[#E8E8E5] dark:border-[#373e47] rounded-full pl-0.5 pr-2.5 py-0.5">
             <MemberAvatar member={assignee} size="xs" />
             <span>{t(`负责人：${assignee.name}`, `Owner: ${assignee.name}`)}</span>
           </span>
@@ -164,7 +164,7 @@ export function TaskWorkspaceHeader({
             onClick={() => onDeleteTask(task.id)}
             title={t("删除任务", "Delete task")}
             aria-label={t("删除任务", "Delete task")}
-            className="p-1.5 rounded-lg text-[#989892] hover:text-[#B42318] hover:bg-[#FEF2F2] dark:hover:text-[#FCA5A5] dark:hover:bg-[rgba(239,68,68,0.16)] transition"
+            className="p-1.5 rounded-lg text-[#989892] hover:text-[#B42318] hover:bg-[#FEF2F2] dark:hover:text-[#f47067] dark:hover:bg-[rgba(239,68,68,0.16)] transition"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -172,13 +172,13 @@ export function TaskWorkspaceHeader({
         {showKernelControls && (
           <div
             data-testid="kernel-controls"
-            className="inline-flex items-center gap-1 rounded-full border border-[#E5E5E1] dark:border-[#3F3F3A] bg-[#F7F7F5] dark:bg-[#262624] px-1.5 py-0.5"
+            className="inline-flex items-center gap-1 rounded-full border border-[#E5E5E1] dark:border-[#444c56] bg-[#F7F7F5] dark:bg-[#2d333b] px-1.5 py-0.5"
           >
             {task.executionState === "paused" ? (
               <button
                 type="button"
                 onClick={() => onResumeTask(task.id)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-[#15803D] dark:text-[#86EFAC] hover:bg-white dark:hover:bg-[#2C2C29] transition"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-[#15803D] dark:text-[#8ddb8c] hover:bg-white dark:hover:bg-[#373e47] transition"
                 title={t("继续执行", "Resume")}
               >
                 <Play className="w-3 h-3" />
@@ -188,7 +188,7 @@ export function TaskWorkspaceHeader({
               <button
                 type="button"
                 onClick={() => onPauseTask(task.id)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-[#B45309] dark:text-[#FCD34D] hover:bg-white dark:hover:bg-[#2C2C29] transition"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-[#B45309] dark:text-[#e3b341] hover:bg-white dark:hover:bg-[#373e47] transition"
                 title={t("暂停执行", "Pause")}
               >
                 <Pause className="w-3 h-3" />
@@ -198,7 +198,7 @@ export function TaskWorkspaceHeader({
             <button
               type="button"
               onClick={() => onInterruptTask(task.id)}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-[#B42318] dark:text-[#FCA5A5] hover:bg-white dark:hover:bg-[#2C2C29] transition"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-[#B42318] dark:text-[#f47067] hover:bg-white dark:hover:bg-[#373e47] transition"
               title={t("终止执行", "Stop")}
             >
               <Square className="w-3 h-3" />

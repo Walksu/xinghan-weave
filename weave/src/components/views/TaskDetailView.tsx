@@ -58,7 +58,7 @@ export function TaskDetailView(props: TaskDetailViewProps) {
     return (
       <main
         data-testid="empty-thread-state"
-        className="flex-1 min-w-0 flex items-center justify-center bg-white dark:bg-[#1C1C1B] text-[13px] text-[#989892] dark:text-[#76766F]"
+        className="flex-1 min-w-0 flex items-center justify-center bg-white dark:bg-[#22272e] text-[13px] text-[#989892] dark:text-[#768390]"
       >
         {t("工作区插件不可用", "Workspace plugin unavailable")}
       </main>

@@ -22,17 +22,17 @@ export function EmptyThreadState({
   return (
     <div
       data-testid="empty-thread-state"
-      className="py-16 flex flex-col items-center justify-center text-center gap-2 text-[#989892] dark:text-[#76766F]"
+      className="py-16 flex flex-col items-center justify-center text-center gap-2 text-[#989892] dark:text-[#768390]"
     >
-      <div className="w-10 h-10 rounded-full bg-[#F4F4F2] dark:bg-[#262624] border border-[#E8E8E5] dark:border-[#2E2E2A] flex items-center justify-center">
+      <div className="w-10 h-10 rounded-full bg-[#F4F4F2] dark:bg-[#2d333b] border border-[#E8E8E5] dark:border-[#373e47] flex items-center justify-center">
         {icon ?? (
-          <MessageSquareText className="w-5 h-5 text-[#686864] dark:text-[#A4A49D]" />
+          <MessageSquareText className="w-5 h-5 text-[#686864] dark:text-[#909dab]" />
         )}
       </div>
-      <div className="text-[13.5px] font-medium text-[#3F3F3C] dark:text-[#D2D2CC]">
+      <div className="text-[13.5px] font-medium text-[#3F3F3C] dark:text-[#adbac7]">
         {title || t("暂无对话消息记录", "No conversation messages yet")}
       </div>
-      <p className="text-[12px] max-w-md m-0 text-[#989892] dark:text-[#76766F]">
+      <p className="text-[12px] max-w-md m-0 text-[#989892] dark:text-[#768390]">
         {description ||
           t(
             "此任务尚未产生持久化对话消息。您可以在下方输入框发送补充要求或协作说明开始对话。",

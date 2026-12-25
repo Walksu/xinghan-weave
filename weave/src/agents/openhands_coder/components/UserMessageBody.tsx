@@ -86,12 +86,12 @@ export function UserMessageBody({
           <div
             aria-hidden
             data-testid="chat-message-truncation-gradient"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#F4F4F2] dark:from-[#262624] to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#F4F4F2] dark:from-[#2d333b] to-transparent"
           />
           <span
             data-testid="chat-message-view-more"
             className={cn(
-              "pointer-events-none absolute bottom-1 left-1/2 z-10 inline-flex -translate-x-1/2 items-center rounded-full border border-[#E2E2DF] dark:border-[#3F3F3A] bg-white dark:bg-[#222220] px-2.5 py-0.5 text-xs font-normal text-[#141413] dark:text-[#F1F1EE] shadow-xs transition-opacity duration-150",
+              "pointer-events-none absolute bottom-1 left-1/2 z-10 inline-flex -translate-x-1/2 items-center rounded-full border border-[#E2E2DF] dark:border-[#444c56] bg-white dark:bg-[#2d333b] px-2.5 py-0.5 text-xs font-normal text-[#141413] dark:text-[#cdd9e5] shadow-xs transition-opacity duration-150",
               isHovering ? "opacity-100" : "opacity-0",
             )}
           >

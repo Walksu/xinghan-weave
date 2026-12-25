@@ -91,7 +91,7 @@ export function ManualWorkspace({
   return (
     <main
       data-testid="manual-workspace"
-      className="flex-1 min-w-0 flex flex-col bg-white dark:bg-[#1C1C1B] overflow-hidden"
+      className="flex-1 min-w-0 flex flex-col bg-white dark:bg-[#22272e] overflow-hidden"
     >
       <TaskWorkspaceHeader
         task={task}
@@ -113,7 +113,7 @@ export function ManualWorkspace({
       >
         <div className="w-full max-w-[920px] mx-auto space-y-4">
           {isLoadingMessages && messages.length === 0 ? (
-            <div className="py-12 text-center text-[13px] text-[#989892] dark:text-[#76766F]">
+            <div className="py-12 text-center text-[13px] text-[#989892] dark:text-[#768390]">
               {t("正在加载对话记录...", "Loading conversation...")}
             </div>
           ) : messages.length === 0 ? (
@@ -179,7 +179,7 @@ export function ManualWorkspace({
         }
         submitTitle={t("发送消息", "Send message")}
         leftSlot={
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-[#686864] dark:text-[#A4A49D] bg-[#F7F7F5] dark:bg-[#262624] border border-[#E8E8E5] dark:border-[#2E2E2A] rounded-full px-2.5 py-1">
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-[#686864] dark:text-[#909dab] bg-[#F7F7F5] dark:bg-[#2d333b] border border-[#E8E8E5] dark:border-[#373e47] rounded-full px-2.5 py-1">
             <Users className="w-3 h-3 shrink-0" />
             <span>{t("仅人工协作", "Manual")}</span>
           </span>

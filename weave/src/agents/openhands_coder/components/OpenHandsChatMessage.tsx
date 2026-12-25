@@ -281,12 +281,12 @@ export function OpenHandsChatMessage({
         "rounded-2xl relative w-fit max-w-full flex flex-col",
         hasBubbleChildren && "gap-2",
         type === "user" &&
-          "max-w-[85%] bg-[#F4F4F2] dark:bg-[#262624] border border-[#E8E8E5] dark:border-[#2E2E2A] self-end px-4 py-2.5",
+          "max-w-[85%] bg-[#F4F4F2] dark:bg-[#2d333b] border border-[#E8E8E5] dark:border-[#373e47] self-end px-4 py-2.5",
         type === "agent" && "w-full max-w-full bg-transparent",
         isFromPlanningAgent &&
           type === "agent" &&
-          "border border-[#597ff4] bg-[#F4F4F2] dark:bg-[#262624] p-4 rounded-xl",
-        pendingStatus === "error" && "border-[#B42318]/40 dark:border-[#F87171]/40",
+          "border border-[#597ff4] bg-[#F4F4F2] dark:bg-[#2d333b] p-4 rounded-xl",
+        pendingStatus === "error" && "border-[#B42318]/40 dark:border-[#e5534b]/40",
       )}
     >
       <div
@@ -307,7 +307,7 @@ export function OpenHandsChatMessage({
             onClick={action.onClick}
             title={action.tooltip}
             aria-label={action.tooltip || `Action ${index + 1}`}
-            className="w-6 h-6 rounded-full border border-[#E2E2DF] dark:border-[#3F3F3A] bg-white dark:bg-[#222220] flex items-center justify-center text-[#686864] dark:text-[#A4A49D] hover:text-[#141413] dark:hover:text-[#F1F1EE] shadow-xs cursor-pointer"
+            className="w-6 h-6 rounded-full border border-[#E2E2DF] dark:border-[#444c56] bg-white dark:bg-[#2d333b] flex items-center justify-center text-[#686864] dark:text-[#909dab] hover:text-[#141413] dark:hover:text-[#cdd9e5] shadow-xs cursor-pointer"
           >
             {action.icon}
           </button>
@@ -322,10 +322,10 @@ export function OpenHandsChatMessage({
             isCopy ? t("已复制", "Copied") : t("复制消息", "Copy message")
           }
           data-testid="copy-to-clipboard-button"
-          className="w-6 h-6 rounded-full border border-[#E2E2DF] dark:border-[#3F3F3A] bg-white dark:bg-[#222220] flex items-center justify-center text-[#686864] dark:text-[#A4A49D] hover:text-[#141413] dark:hover:text-[#F1F1EE] shadow-xs cursor-pointer"
+          className="w-6 h-6 rounded-full border border-[#E2E2DF] dark:border-[#444c56] bg-white dark:bg-[#2d333b] flex items-center justify-center text-[#686864] dark:text-[#909dab] hover:text-[#141413] dark:hover:text-[#cdd9e5] shadow-xs cursor-pointer"
         >
           {isCopy ? (
-            <Check className="w-3 h-3 text-[#15803D] dark:text-[#86EFAC]" />
+            <Check className="w-3 h-3 text-[#15803D] dark:text-[#8ddb8c]" />
           ) : (
             <Copy className="w-3 h-3" />
           )}
@@ -349,7 +349,7 @@ export function OpenHandsChatMessage({
                 e.stopPropagation();
                 setLightboxSrc(img);
               }}
-              className="relative shrink-0 rounded-lg border border-[#E2E2DF] dark:border-[#3F3F3A] overflow-hidden cursor-zoom-in hover:opacity-90 transition-opacity"
+              className="relative shrink-0 rounded-lg border border-[#E2E2DF] dark:border-[#444c56] overflow-hidden cursor-zoom-in hover:opacity-90 transition-opacity"
             >
               <img
                 src={img.src}
@@ -364,20 +364,20 @@ export function OpenHandsChatMessage({
       {fileChips.length > 0 && (
         <div
           data-testid="message-attachment-chips"
-          className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-[#E8E8E5] dark:border-[#2E2E2A]"
+          className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-[#E8E8E5] dark:border-[#373e47]"
         >
           {fileChips.map((att, idx) => (
             <span
               key={`${att.name}-${idx}`}
               title={`${att.name} (${formatFileSize(att.size)})`}
-              className="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-md bg-white dark:bg-[#1C1C1B] border border-[#E5E5E1] dark:border-[#3F3F3A] text-[#686864] dark:text-[#A4A49D]"
+              className="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-md bg-white dark:bg-[#22272e] border border-[#E5E5E1] dark:border-[#444c56] text-[#686864] dark:text-[#909dab]"
             >
               <Paperclip className="w-3 h-3 shrink-0" />
-              <span className="truncate max-w-[160px] text-[#141413] dark:text-[#F1F1EE]">
+              <span className="truncate max-w-[160px] text-[#141413] dark:text-[#cdd9e5]">
                 {att.name}
               </span>
               {att.size > 0 && (
-                <span className="font-mono-code text-[10px] text-[#989892] dark:text-[#76766F]">
+                <span className="font-mono-code text-[10px] text-[#989892] dark:text-[#768390]">
                   {formatFileSize(att.size)}
                 </span>
               )}
@@ -393,7 +393,7 @@ export function OpenHandsChatMessage({
             e.stopPropagation();
             setExpanded(false);
           }}
-          className="self-start inline-flex items-center gap-1 text-[11px] font-medium text-[#686864] dark:text-[#A4A49D] hover:text-[#141413] dark:hover:text-[#F1F1EE]"
+          className="self-start inline-flex items-center gap-1 text-[11px] font-medium text-[#686864] dark:text-[#909dab] hover:text-[#141413] dark:hover:text-[#cdd9e5]"
         >
           <ChevronUp className="w-3 h-3" />
           <span>{t("收起", "Show less")}</span>
@@ -412,7 +412,7 @@ export function OpenHandsChatMessage({
           aria-hidden={!showStopButton}
           tabIndex={showStopButton ? 0 : -1}
           className={cn(
-            "group absolute z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[#ECECE9] dark:bg-[#30302C] text-[#141413] dark:text-[#F1F1EE] transition-opacity duration-150",
+            "group absolute z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[#ECECE9] dark:bg-[#444c56] text-[#141413] dark:text-[#cdd9e5] transition-opacity duration-150",
             isSingleLinePendingMessage
               ? "right-3 top-1/2 -translate-y-1/2"
               : "right-3 bottom-2.5",
@@ -441,7 +441,7 @@ export function OpenHandsChatMessage({
           data-testid="message-timestamp"
           title={effectiveTimestamp}
           className={cn(
-            "absolute top-full left-0 z-10 pt-0.5 text-[11px] leading-4 text-[#989892] dark:text-[#76766F] font-mono-code transition-opacity",
+            "absolute top-full left-0 z-10 pt-0.5 text-[11px] leading-4 text-[#989892] dark:text-[#768390] font-mono-code transition-opacity",
             isHovering ? "opacity-100" : "pointer-events-none opacity-0",
           )}
         >
@@ -463,17 +463,17 @@ export function OpenHandsChatMessage({
     <div className="flex w-full flex-col items-end gap-1 mt-4">
       <div
         data-testid="user-message-attribution"
-        className="flex items-center gap-1.5 px-1 text-[11px] text-[#989892] dark:text-[#76766F]"
+        className="flex items-center gap-1.5 px-1 text-[11px] text-[#989892] dark:text-[#768390]"
       >
         {senderMember ? (
           <MemberAvatar member={senderMember} size="xs" />
         ) : senderName ? (
-          <span className="w-[18px] h-[18px] rounded-full bg-[#ECECE9] dark:bg-[#30302C] text-[#3F3F3C] dark:text-[#D2D2CC] text-[10px] font-medium inline-flex items-center justify-center shrink-0 select-none">
+          <span className="w-[18px] h-[18px] rounded-full bg-[#ECECE9] dark:bg-[#444c56] text-[#3F3F3C] dark:text-[#adbac7] text-[10px] font-medium inline-flex items-center justify-center shrink-0 select-none">
             {senderName.trim().slice(0, 1).toUpperCase() || "M"}
           </span>
         ) : null}
         {senderName && (
-          <span className="font-medium text-[#686864] dark:text-[#A4A49D]">
+          <span className="font-medium text-[#686864] dark:text-[#909dab]">
             {senderName}
           </span>
         )}
@@ -502,14 +502,14 @@ export function OpenHandsChatMessage({
         <div
           role="alert"
           data-testid="chat-message-error"
-          className="flex items-center gap-2 text-xs text-[#B42318] dark:text-[#FCA5A5]"
+          className="flex items-center gap-2 text-xs text-[#B42318] dark:text-[#f47067]"
         >
           <span>{t("消息发送失败", "Failed to send message")}</span>
           {onRetry ? (
             <button
               type="button"
               onClick={onRetry}
-              className="cursor-pointer rounded-md border border-[#E8E8E5] dark:border-[#2E2E2A] px-2 py-1 text-xs font-normal text-[#141413] dark:text-[#F1F1EE] hover:bg-[#EFEFED] dark:hover:bg-[#2C2C29]"
+              className="cursor-pointer rounded-md border border-[#E8E8E5] dark:border-[#373e47] px-2 py-1 text-xs font-normal text-[#141413] dark:text-[#cdd9e5] hover:bg-[#EFEFED] dark:hover:bg-[#373e47]"
               data-testid="chat-message-retry"
             >
               {t("重试", "Retry")}
@@ -519,7 +519,7 @@ export function OpenHandsChatMessage({
             <button
               type="button"
               onClick={onDismiss}
-              className="cursor-pointer rounded-md border border-[#E8E8E5] dark:border-[#2E2E2A] px-2 py-1 text-xs font-normal text-[#141413] dark:text-[#F1F1EE] hover:bg-[#EFEFED] dark:hover:bg-[#2C2C29]"
+              className="cursor-pointer rounded-md border border-[#E8E8E5] dark:border-[#373e47] px-2 py-1 text-xs font-normal text-[#141413] dark:text-[#cdd9e5] hover:bg-[#EFEFED] dark:hover:bg-[#373e47]"
               data-testid="chat-message-dismiss"
             >
               {t("忽略", "Dismiss")}
@@ -539,7 +539,7 @@ export function OpenHandsChatMessage({
             role="status"
             aria-live="polite"
             data-testid="chat-message-sending"
-            className="flex items-center gap-2 text-[#686864] dark:text-[#A4A49D]"
+            className="flex items-center gap-2 text-[#686864] dark:text-[#909dab]"
           >
             <span>{pendingLabel || t("正在发送…", "Sending...")}</span>
             <LoaderCircle

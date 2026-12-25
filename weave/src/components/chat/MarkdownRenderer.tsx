@@ -90,20 +90,20 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
   };
 
   return (
-    <div className="my-2.5 rounded-xl border border-[#E5E5E1] dark:border-[#2E2E2A] overflow-hidden bg-[#FAFAF9] dark:bg-[#1E1E1C]">
-      <div className="px-3 py-1.5 border-b border-[#EAEAE6] dark:border-[#2E2E2A] flex items-center justify-between text-[11px] bg-[#F4F4F2] dark:bg-[#262624]">
-        <span className="font-mono-code text-[#686864] dark:text-[#A4A49D]">
+    <div className="my-2.5 rounded-xl border border-[#E5E5E1] dark:border-[#373e47] overflow-hidden bg-[#FAFAF9] dark:bg-[#22272e]">
+      <div className="px-3 py-1.5 border-b border-[#EAEAE6] dark:border-[#373e47] flex items-center justify-between text-[11px] bg-[#F4F4F2] dark:bg-[#2d333b]">
+        <span className="font-mono-code text-[#686864] dark:text-[#909dab]">
           {language || "text"}
         </span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[#686864] dark:text-[#A4A49D] hover:text-[#141413] dark:hover:text-[#F1F1EE] hover:bg-[#E8E8E5] dark:hover:bg-[#32322E] transition"
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[#686864] dark:text-[#909dab] hover:text-[#141413] dark:hover:text-[#cdd9e5] hover:bg-[#E8E8E5] dark:hover:bg-[#444c56] transition"
         >
           {copied ? (
             <>
-              <Check className="w-3 h-3 text-[#15803D] dark:text-[#86EFAC]" />
-              <span className="text-[#15803D] dark:text-[#86EFAC]">
+              <Check className="w-3 h-3 text-[#15803D] dark:text-[#8ddb8c]" />
+              <span className="text-[#15803D] dark:text-[#8ddb8c]">
                 {t("已复制", "Copied")}
               </span>
             </>
@@ -169,59 +169,59 @@ function MarkdownRendererComponent({
         </p>
       ),
       h1: ({ children: hChildren }) => (
-        <h1 className="text-[18px] font-semibold mt-4 mb-2 text-[#141413] dark:text-[#F1F1EE]">
+        <h1 className="text-[18px] font-semibold mt-4 mb-2 text-[#141413] dark:text-[#cdd9e5]">
           {hChildren}
         </h1>
       ),
       h2: ({ children: hChildren }) => (
-        <h2 className="text-[16px] font-semibold mt-3.5 mb-1.5 text-[#141413] dark:text-[#F1F1EE]">
+        <h2 className="text-[16px] font-semibold mt-3.5 mb-1.5 text-[#141413] dark:text-[#cdd9e5]">
           {hChildren}
         </h2>
       ),
       h3: ({ children: hChildren }) => (
-        <h3 className="text-[14px] font-semibold mt-3 mb-1 text-[#141413] dark:text-[#F1F1EE]">
+        <h3 className="text-[14px] font-semibold mt-3 mb-1 text-[#141413] dark:text-[#cdd9e5]">
           {hChildren}
         </h3>
       ),
       ul: ({ children: lChildren }) => (
-        <ul className="my-2 pl-5 list-disc space-y-1 text-[#3F3F3C] dark:text-[#D2D2CC]">
+        <ul className="my-2 pl-5 list-disc space-y-1 text-[#3F3F3C] dark:text-[#adbac7]">
           {lChildren}
         </ul>
       ),
       ol: ({ children: lChildren }) => (
-        <ol className="my-2 pl-5 list-decimal space-y-1 text-[#3F3F3C] dark:text-[#D2D2CC]">
+        <ol className="my-2 pl-5 list-decimal space-y-1 text-[#3F3F3C] dark:text-[#adbac7]">
           {lChildren}
         </ol>
       ),
       li: ({ children: lChildren }) => <li className="leading-6">{lChildren}</li>,
       blockquote: ({ children: bChildren }) => (
-        <blockquote className="my-2 pl-3 border-l-2 border-[#D6D6D1] dark:border-[#3F3F3A] text-[#686864] dark:text-[#A4A49D] italic">
+        <blockquote className="my-2 pl-3 border-l-2 border-[#D6D6D1] dark:border-[#444c56] text-[#686864] dark:text-[#909dab] italic">
           {bChildren}
         </blockquote>
       ),
-      hr: () => <hr className="my-3 border-[#E8E8E5] dark:border-[#2E2E2A]" />,
+      hr: () => <hr className="my-3 border-[#E8E8E5] dark:border-[#373e47]" />,
       a: ({ href, children: aChildren }) => (
         <a
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-[#1D4ED8] dark:text-[#93C5FD] underline underline-offset-2 hover:opacity-80 break-all"
+          className="text-[#1D4ED8] dark:text-[#6cb6ff] underline underline-offset-2 hover:opacity-80 break-all"
         >
           {aChildren}
         </a>
       ),
       table: ({ children: tChildren }) => (
-        <div className="my-2.5 overflow-x-auto rounded-lg border border-[#E8E8E5] dark:border-[#2E2E2A]">
+        <div className="my-2.5 overflow-x-auto rounded-lg border border-[#E8E8E5] dark:border-[#373e47]">
           <table className="w-full text-[12px] border-collapse">{tChildren}</table>
         </div>
       ),
       th: ({ children: thChildren }) => (
-        <th className="px-3 py-1.5 bg-[#F4F4F2] dark:bg-[#262624] border-b border-[#E8E8E5] dark:border-[#2E2E2A] text-left font-medium text-[#141413] dark:text-[#F1F1EE]">
+        <th className="px-3 py-1.5 bg-[#F4F4F2] dark:bg-[#2d333b] border-b border-[#E8E8E5] dark:border-[#373e47] text-left font-medium text-[#141413] dark:text-[#cdd9e5]">
           {thChildren}
         </th>
       ),
       td: ({ children: tdChildren }) => (
-        <td className="px-3 py-1.5 border-b border-[#EFEFED] dark:border-[#2E2E2A] text-[#3F3F3C] dark:text-[#D2D2CC] align-top">
+        <td className="px-3 py-1.5 border-b border-[#EFEFED] dark:border-[#373e47] text-[#3F3F3C] dark:text-[#adbac7] align-top">
           {tdChildren}
         </td>
       ),
@@ -233,7 +233,7 @@ function MarkdownRendererComponent({
           return <CodeBlock language={match?.[1] ?? "text"} value={raw} />;
         }
         return (
-          <code className="font-mono-code text-[12px] px-1.5 py-0.5 rounded bg-[#F4F4F2] dark:bg-[#262624] border border-[#E8E8E5] dark:border-[#2E2E2A] text-[#141413] dark:text-[#F1F1EE]">
+          <code className="font-mono-code text-[12px] px-1.5 py-0.5 rounded bg-[#F4F4F2] dark:bg-[#2d333b] border border-[#E8E8E5] dark:border-[#373e47] text-[#141413] dark:text-[#cdd9e5]">
             {cChildren}
           </code>
         );
@@ -246,7 +246,7 @@ function MarkdownRendererComponent({
   return (
     <div
       data-testid="markdown-renderer"
-      className={`min-w-0 text-[13.5px] leading-6 text-[#141413] dark:text-[#F1F1EE] break-words ${className}`.trim()}
+      className={`min-w-0 text-[13.5px] leading-6 text-[#141413] dark:text-[#cdd9e5] break-words ${className}`.trim()}
     >
       <Markdown
         components={components}

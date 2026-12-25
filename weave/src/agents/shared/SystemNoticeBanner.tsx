@@ -30,17 +30,17 @@ const VARIANT_STYLES: Record<
 > = {
   error: {
     container:
-      "bg-[#FEF2F2] border-[#FECACA] text-[#B42318] dark:bg-[rgba(239,68,68,0.14)] dark:border-[rgba(248,113,113,0.28)] dark:text-[#FCA5A5]",
+      "bg-[#FEF2F2] border-[#FECACA] text-[#B42318] dark:bg-[rgba(239,68,68,0.14)] dark:border-[rgba(248,113,113,0.28)] dark:text-[#f47067]",
     icon: AlertCircle,
   },
   warning: {
     container:
-      "bg-[#FFFBEB] border-[#FDE68A] text-[#B45309] dark:bg-[rgba(217,119,6,0.14)] dark:border-[rgba(251,191,36,0.28)] dark:text-[#FCD34D]",
+      "bg-[#FFFBEB] border-[#FDE68A] text-[#B45309] dark:bg-[rgba(217,119,6,0.14)] dark:border-[rgba(251,191,36,0.28)] dark:text-[#e3b341]",
     icon: AlertTriangle,
   },
   info: {
     container:
-      "bg-[#FAFAF9] border-[#E8E8E5] text-[#686864] dark:bg-[#20201E] dark:border-[#2E2E2A] dark:text-[#A4A49D]",
+      "bg-[#FAFAF9] border-[#E8E8E5] text-[#686864] dark:bg-[#252b33] dark:border-[#373e47] dark:text-[#909dab]",
     icon: Info,
   },
 };

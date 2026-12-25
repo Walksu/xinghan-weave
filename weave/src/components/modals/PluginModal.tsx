@@ -234,7 +234,7 @@ export function PluginModal({
       </div>
 
       {!canManage && (
-        <div className="mt-4 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-3 py-2.5 text-[12px] text-[#92400E] dark:text-[#FCD34D] flex items-center gap-2">
+        <div className="mt-4 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-3 py-2.5 text-[12px] text-[#92400E] dark:text-[#e3b341] flex items-center gap-2">
           <Lock className="w-4 h-4 shrink-0" />
           <span>
             {t(
@@ -392,7 +392,7 @@ export function PluginModal({
                     aria-label={label}
                     className={`w-8 h-8 rounded-lg border flex items-center justify-center transition ${
                       active
-                        ? "bg-[#141413] text-white border-[#141413] dark:border-[#EEEEEA]"
+                        ? "bg-[#141413] text-white border-[#141413] dark:border-[#539bf5]"
                         : "bg-white text-[#686864] border-[#E5E5E1] hover:border-[#CFCFC9]"
                     }`}
                   >

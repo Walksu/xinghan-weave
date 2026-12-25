@@ -290,7 +290,7 @@ export function TopBar({
         </div>
 
         {/* Minimal frameless window controls */}
-        <div className="flex items-center h-full border-l border-[#E8E8E5]/80 dark:border-[#2E2E2A]/80">
+        <div className="flex items-center h-full border-l border-[#E8E8E5]/80 dark:border-[#373e47]/80">
           <button
             type="button"
             onClick={() => minimizeWindow()}

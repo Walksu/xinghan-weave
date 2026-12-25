@@ -54,13 +54,13 @@ export function SharedComposerShell({
   return (
     <div
       data-testid="shared-composer-shell"
-      className={`shrink-0 border-t border-[#E8E8E5] dark:border-[#2E2E2A] bg-white dark:bg-[#1C1C1B] px-[clamp(16px,4vw,48px)] py-3 ${className}`.trim()}
+      className={`shrink-0 border-t border-[#E8E8E5] dark:border-[#373e47] bg-white dark:bg-[#22272e] px-[clamp(16px,4vw,48px)] py-3 ${className}`.trim()}
     >
       <form
         onSubmit={handleFormSubmit}
         className="w-full max-w-[920px] mx-auto"
       >
-        <div className="rounded-xl border border-[#DFDFDB] dark:border-[#3F3F3A] bg-white dark:bg-[#222220] focus-within:border-[#141413] dark:focus-within:border-[#9A9A92] transition-colors p-2.5">
+        <div className="rounded-xl border border-[#DFDFDB] dark:border-[#444c56] bg-white dark:bg-[#2d333b] focus-within:border-[#141413] dark:focus-within:border-[#9A9A92] transition-colors p-2.5">
           {topSlot}
           <textarea
             rows={rows}
@@ -70,9 +70,9 @@ export function SharedComposerShell({
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
-            className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-[#141413] dark:text-[#F1F1EE] placeholder-[#989892] dark:placeholder-[#76766F] focus:outline-none px-1 border-0"
+            className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-[#141413] dark:text-[#cdd9e5] placeholder-[#989892] dark:placeholder-[#768390] focus:outline-none px-1 border-0"
           />
-          <div className="mt-2 pt-2 border-t border-[#F0F0ED] dark:border-[#2E2E2A] flex items-center justify-between gap-2 flex-wrap">
+          <div className="mt-2 pt-2 border-t border-[#F0F0ED] dark:border-[#373e47] flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 flex-wrap min-w-0">
               {leftSlot}
             </div>

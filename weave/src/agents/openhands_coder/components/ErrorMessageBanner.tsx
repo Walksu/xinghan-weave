@@ -112,8 +112,8 @@ export function ErrorMessageBanner({
       className={cn(
         "flex w-full gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm",
         isWarning
-          ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] dark:border-[rgba(251,191,36,0.28)] dark:bg-[rgba(217,119,6,0.14)] dark:text-[#FCD34D]"
-          : "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] dark:border-[rgba(248,113,113,0.28)] dark:bg-[rgba(239,68,68,0.14)] dark:text-[#FCA5A5]",
+          ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] dark:border-[rgba(251,191,36,0.28)] dark:bg-[rgba(217,119,6,0.14)] dark:text-[#e3b341]"
+          : "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] dark:border-[rgba(248,113,113,0.28)] dark:bg-[rgba(239,68,68,0.14)] dark:text-[#f47067]",
         isMultiLine || headerText ? "items-start" : "items-center",
         className,
       )}
@@ -121,14 +121,14 @@ export function ErrorMessageBanner({
       {isWarning ? (
         <CircleAlert
           aria-hidden
-          className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309] dark:text-[#FCD34D]"
+          className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309] dark:text-[#e3b341]"
           strokeWidth={2}
           data-testid="warning-message-banner-icon"
         />
       ) : (
         <CircleX
           aria-hidden
-          className="mt-0.5 h-4 w-4 shrink-0 text-[#B42318] dark:text-[#F87171]"
+          className="mt-0.5 h-4 w-4 shrink-0 text-[#B42318] dark:text-[#e5534b]"
           strokeWidth={2}
           data-testid="error-message-banner-icon"
         />
@@ -201,7 +201,7 @@ export function ErrorMessageBanner({
           data-testid="error-message-banner-copy"
         >
           {isCopied ? (
-            <Check className="h-4 w-4 text-[#15803D] dark:text-[#86EFAC]" aria-hidden />
+            <Check className="h-4 w-4 text-[#15803D] dark:text-[#8ddb8c]" aria-hidden />
           ) : (
             <Copy className="h-4 w-4" aria-hidden />
           )}

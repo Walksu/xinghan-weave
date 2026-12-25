@@ -69,12 +69,12 @@ export function InlineApprovalCard({
   return (
     <div
       data-testid="inline-approval-card"
-      className="codex-card p-4 bg-[#FAFAF9] dark:bg-[#20201E] space-y-2.5"
+      className="codex-card p-4 bg-[#FAFAF9] dark:bg-[#252b33] space-y-2.5"
     >
       <div className="flex items-start justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 min-w-0">
-          <ShieldCheck className="w-4 h-4 text-[#141413] dark:text-[#F1F1EE] shrink-0" />
-          <span className="text-[13px] font-semibold text-[#141413] dark:text-[#F1F1EE] truncate">
+          <ShieldCheck className="w-4 h-4 text-[#141413] dark:text-[#cdd9e5] shrink-0" />
+          <span className="text-[13px] font-semibold text-[#141413] dark:text-[#cdd9e5] truncate">
             {title}
           </span>
         </div>
@@ -84,14 +84,14 @@ export function InlineApprovalCard({
           >
             {badge.text}
           </span>
-          <span className="font-mono-code text-[11px] text-[#989892] dark:text-[#76766F]">
+          <span className="font-mono-code text-[11px] text-[#989892] dark:text-[#768390]">
             {message.time}
           </span>
         </div>
       </div>
 
       {message.content && (
-        <p className="text-[12.5px] text-[#3F3F3C] dark:text-[#D2D2CC] leading-relaxed m-0">
+        <p className="text-[12.5px] text-[#3F3F3C] dark:text-[#adbac7] leading-relaxed m-0">
           {message.content}
         </p>
       )}
@@ -101,7 +101,7 @@ export function InlineApprovalCard({
           {evidence.map((ev, i) => (
             <span
               key={i}
-              className="text-[11px] px-2 py-0.5 rounded-md bg-white dark:bg-[#262624] border border-[#E5E5E1] dark:border-[#3F3F3A] text-[#686864] dark:text-[#A4A49D]"
+              className="text-[11px] px-2 py-0.5 rounded-md bg-white dark:bg-[#2d333b] border border-[#E5E5E1] dark:border-[#444c56] text-[#686864] dark:text-[#909dab]"
             >
               {ev}
             </span>
@@ -110,8 +110,8 @@ export function InlineApprovalCard({
       )}
 
       {decisionNote && (
-        <div className="text-[12px] px-3 py-1.5 rounded-lg bg-white dark:bg-[#262624] border border-[#E8E8E5] dark:border-[#2E2E2A] text-[#3F3F3C] dark:text-[#D2D2CC]">
-          <span className="text-[#989892] dark:text-[#76766F]">
+        <div className="text-[12px] px-3 py-1.5 rounded-lg bg-white dark:bg-[#2d333b] border border-[#E8E8E5] dark:border-[#373e47] text-[#3F3F3C] dark:text-[#adbac7]">
+          <span className="text-[#989892] dark:text-[#768390]">
             {t("审批批注：", "Note: ")}
           </span>
           {decisionNote}
@@ -149,7 +149,7 @@ export function InlineApprovalCard({
               "请输入打回原因或修订意见...",
               "Enter feedback for rework...",
             )}
-            className="w-full rounded-lg border border-[#DFDFDB] dark:border-[#3F3F3A] bg-white dark:bg-[#262624] px-3 py-2 text-[12.5px] text-[#141413] dark:text-[#F1F1EE] focus:outline-none focus:border-[#141413] dark:focus:border-[#9A9A92]"
+            className="w-full rounded-lg border border-[#DFDFDB] dark:border-[#444c56] bg-white dark:bg-[#2d333b] px-3 py-2 text-[12.5px] text-[#141413] dark:text-[#cdd9e5] focus:outline-none focus:border-[#141413] dark:focus:border-[#9A9A92]"
           />
           <div className="flex items-center gap-2">
             <button

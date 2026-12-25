@@ -220,7 +220,7 @@ export function ChatStatusIndicator({
       role="status"
       aria-live="polite"
       className={cn(
-        "w-fit max-w-full rounded-pill px-2 py-1 bg-[#F4F4F2] dark:bg-[#262624] border border-[#E8E8E5] dark:border-[#2E2E2A] text-[#141413] dark:text-[#F1F1EE] flex items-center gap-1.5",
+        "w-fit max-w-full rounded-pill px-2 py-1 bg-[#F4F4F2] dark:bg-[#2d333b] border border-[#E8E8E5] dark:border-[#373e47] text-[#141413] dark:text-[#cdd9e5] flex items-center gap-1.5",
         className,
       )}
     >
@@ -251,7 +251,7 @@ export function ChatStatusIndicator({
             </svg>
           </div>
 
-          <span className="pr-1 font-normal text-2xs leading-4 normal-case break-words whitespace-normal text-[#3F3F3C] dark:text-[#D2D2CC]">
+          <span className="pr-1 font-normal text-2xs leading-4 normal-case break-words whitespace-normal text-[#3F3F3C] dark:text-[#adbac7]">
             {label}
           </span>
         </motion.div>

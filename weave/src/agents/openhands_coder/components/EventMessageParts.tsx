@@ -98,9 +98,9 @@ export function FinishEventMessage({
       {event.critic_result != null && (
         <div
           data-testid="critic-result-badge"
-          className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-[#E8E8E5] dark:border-[#2E2E2A] bg-[#FAFAF9] dark:bg-[#20201E] px-2.5 py-1 text-[11px] text-[#686864] dark:text-[#A4A49D]"
+          className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-[#E8E8E5] dark:border-[#373e47] bg-[#FAFAF9] dark:bg-[#252b33] px-2.5 py-1 text-[11px] text-[#686864] dark:text-[#909dab]"
         >
-          <span className="font-medium text-[#141413] dark:text-[#F1F1EE]">
+          <span className="font-medium text-[#141413] dark:text-[#cdd9e5]">
             {t("质量评估", "Critic Score")}:
           </span>
           <span className="font-mono-code">
@@ -145,7 +145,7 @@ export function ErrorEventMessage({
   return (
     <div
       data-testid="agent-error-event"
-      className="my-2 flex w-full flex-col gap-2 rounded-xl border border-[#FECACA] dark:border-[rgba(248,113,113,0.28)] bg-[#FEF2F2] dark:bg-[rgba(239,68,68,0.14)] px-3.5 py-2.5 text-sm text-[#B42318] dark:text-[#FCA5A5]"
+      className="my-2 flex w-full flex-col gap-2 rounded-xl border border-[#FECACA] dark:border-[rgba(248,113,113,0.28)] bg-[#FEF2F2] dark:bg-[rgba(239,68,68,0.14)] px-3.5 py-2.5 text-sm text-[#B42318] dark:text-[#f47067]"
     >
       <div className="flex items-center justify-between gap-2 font-medium">
         <span>
@@ -214,7 +214,7 @@ function InlineCollapsibleThinking({
             : t("展开思考过程", "Expand thinking")
         }
         data-testid="collapsible-thinking-toggle"
-        className="flex w-full cursor-pointer items-center gap-1.5 text-left text-[12.5px] text-[#686864] dark:text-[#A4A49D] hover:text-[#141413] dark:hover:text-[#F1F1EE]"
+        className="flex w-full cursor-pointer items-center gap-1.5 text-left text-[12.5px] text-[#686864] dark:text-[#909dab] hover:text-[#141413] dark:hover:text-[#cdd9e5]"
       >
         <Lightbulb className="h-3.5 w-3.5 shrink-0" />
         <span className="font-normal">{t("思考过程", "Thinking")}</span>
@@ -227,7 +227,7 @@ function InlineCollapsibleThinking({
 
       {expanded && (
         <div
-          className="mt-1.5 border-l-2 border-[#E8E8E5] dark:border-[#2E2E2A] pl-3.5 text-[12.5px] text-[#686864] dark:text-[#A4A49D]"
+          className="mt-1.5 border-l-2 border-[#E8E8E5] dark:border-[#373e47] pl-3.5 text-[12.5px] text-[#686864] dark:text-[#909dab]"
           data-testid="collapsible-thinking-content"
         >
           <MarkdownRenderer allowHtml={false}>{content}</MarkdownRenderer>
@@ -322,9 +322,9 @@ function UserAssistantEventMessageComponent({
       {event.source === "agent" && event.critic_result != null && (
         <div
           data-testid="critic-result-badge"
-          className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-[#E8E8E5] dark:border-[#2E2E2A] bg-[#FAFAF9] dark:bg-[#20201E] px-2.5 py-1 text-[11px] text-[#686864] dark:text-[#A4A49D]"
+          className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-[#E8E8E5] dark:border-[#373e47] bg-[#FAFAF9] dark:bg-[#252b33] px-2.5 py-1 text-[11px] text-[#686864] dark:text-[#909dab]"
         >
-          <span className="font-medium text-[#141413] dark:text-[#F1F1EE]">
+          <span className="font-medium text-[#141413] dark:text-[#cdd9e5]">
             {t("质量评估", "Critic Score")}:
           </span>
           <span className="font-mono-code">

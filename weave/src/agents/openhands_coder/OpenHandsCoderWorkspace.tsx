@@ -182,7 +182,7 @@ export function OpenHandsCoderWorkspace({
   return (
     <main
       data-testid="openhands-coder-workspace"
-      className="flex-1 min-w-0 flex flex-col bg-white dark:bg-[#1C1C1B] overflow-hidden"
+      className="flex-1 min-w-0 flex flex-col bg-white dark:bg-[#22272e] overflow-hidden"
     >
       <TaskWorkspaceHeader
         task={task}
@@ -206,24 +206,24 @@ export function OpenHandsCoderWorkspace({
           {(task.repoPath || task.ohConversationId) && (
             <div
               data-testid="coder-metadata-strip"
-              className="flex items-center justify-between gap-3 flex-wrap text-[11px] text-[#686864] dark:text-[#A4A49D] bg-[#FAFAF9] dark:bg-[#20201E] border border-[#E8E8E5] dark:border-[#2E2E2A] rounded-lg px-3 py-1.5"
+              className="flex items-center justify-between gap-3 flex-wrap text-[11px] text-[#686864] dark:text-[#909dab] bg-[#FAFAF9] dark:bg-[#252b33] border border-[#E8E8E5] dark:border-[#373e47] rounded-lg px-3 py-1.5"
             >
               {task.repoPath && (
                 <div className="truncate max-w-full">
-                  <span className="text-[#989892] dark:text-[#76766F]">
+                  <span className="text-[#989892] dark:text-[#768390]">
                     {t("目标仓库：", "Repo: ")}
                   </span>
-                  <span className="font-mono-code text-[#141413] dark:text-[#F1F1EE]">
+                  <span className="font-mono-code text-[#141413] dark:text-[#cdd9e5]">
                     {task.repoPath}
                   </span>
                 </div>
               )}
               {task.ohConversationId && (
                 <div className="truncate max-w-full">
-                  <span className="text-[#989892] dark:text-[#76766F]">
+                  <span className="text-[#989892] dark:text-[#768390]">
                     {t("会话：", "Conv: ")}
                   </span>
-                  <span className="font-mono-code text-[#141413] dark:text-[#F1F1EE]">
+                  <span className="font-mono-code text-[#141413] dark:text-[#cdd9e5]">
                     {task.ohConversationId}
                   </span>
                 </div>
@@ -248,7 +248,7 @@ export function OpenHandsCoderWorkspace({
           )}
 
           {isLoadingMessages && messages.length === 0 ? (
-            <div className="py-12 text-center text-[13px] text-[#989892] dark:text-[#76766F]">
+            <div className="py-12 text-center text-[13px] text-[#989892] dark:text-[#768390]">
               {t("正在加载对话记录...", "Loading conversation...")}
             </div>
           ) : visibleUiEvents.length === 0 ? (
@@ -273,7 +273,7 @@ export function OpenHandsCoderWorkspace({
       </div>
 
       {showLiveStatusIndicator && (
-        <div className="shrink-0 px-[clamp(16px,4vw,48px)] pb-1.5 bg-white dark:bg-[#1C1C1B]">
+        <div className="shrink-0 px-[clamp(16px,4vw,48px)] pb-1.5 bg-white dark:bg-[#22272e]">
           <div className="w-full max-w-[920px] mx-auto">
             <ChatStatusIndicator task={task} kernelStatus={kernelStatus} />
           </div>
