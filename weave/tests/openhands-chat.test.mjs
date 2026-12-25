@@ -753,6 +753,44 @@ test("OpenHandsCoderWorkspace renders CollapsibleThinking, EventGroup, user attr
   assert.ok(html.includes('data-testid="inline-approval-card"'));
   assert.ok(html.includes('data-testid="inline-diff-card"'));
   assert.ok(html.includes("Alice Chen"));
+
+  // Empty awaiting_intake task must NOT show a duplicate floating status pill in the canvas
+  const intakeEmptyHtml = renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      { lang: "zh-CN" },
+      React.createElement(OpenHandsCoderWorkspace, {
+        task: {
+          ...task,
+          executionState: "awaiting_intake",
+          status: "needs_approval",
+        },
+        messages: [],
+        isLoadingMessages: false,
+        approvals: [],
+        members: MEMBERS,
+        currentUser: MEMBERS[0],
+        kernelStatus: { ...kernelStatus, engineRunning: false, activeTaskIds: [] },
+        activeLlmModel: "openai/deepseek-chat",
+        sharedComponents: {
+          ChatMessage,
+          ToolEventRow,
+          InlineDiffCard,
+          InlineApprovalCard,
+          EmptyThreadState,
+        },
+        onPauseTask: noop,
+        onResumeTask: noop,
+        onInterruptTask: noop,
+        onUpdateVisibility: noop,
+        onDeleteTask: noop,
+        onApproveApproval: noop,
+        onRejectApproval: noop,
+        onSendComposer: noop,
+      }),
+    ),
+  );
+  assert.equal(intakeEmptyHtml.includes('data-testid="chat-status-indicator"'), false);
 });
 
 function createHookRunner(React, fn, options = {}) {

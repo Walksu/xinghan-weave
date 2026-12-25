@@ -78,6 +78,10 @@ export function OpenHandsCoderWorkspace({
       execState === "working" ||
       execState === "loading" ||
       execState === "init");
+  const showLiveStatusIndicator =
+    Boolean(kernelStatus?.engineStarting) ||
+    isAgentRunning ||
+    execState === "queued";
 
   // Derive top error/intervention banner strictly from kernelStatus & messages
   const latestSystemError = useMemo(() => {
@@ -265,12 +269,16 @@ export function OpenHandsCoderWorkspace({
               />
             </div>
           )}
+        </div>
+      </div>
 
-          <div className="pt-1">
+      {showLiveStatusIndicator && (
+        <div className="shrink-0 px-[clamp(16px,4vw,48px)] pb-1.5 bg-white dark:bg-[#1C1C1B]">
+          <div className="w-full max-w-[920px] mx-auto">
             <ChatStatusIndicator task={task} kernelStatus={kernelStatus} />
           </div>
         </div>
-      </div>
+      )}
 
       <InteractiveChatBox
         task={task}
